@@ -2745,6 +2745,39 @@ export function SheetModal({
                         )}
                       </View>
                     )}
+
+                    {isEdit && editTarget && onDeleteWallet ? (
+                      (() => {
+                        const deleteInk = theme.dark ? "#f28b88" : "#9e3c42";
+                        return (
+                          <Pressable
+                            onPress={() => onDeleteWallet(editTarget)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${editTarget.name}`}
+                            style={({ pressed }) => [
+                              styles.stitchedDeleteTriggerBtn,
+                              {
+                                overflow: "hidden",
+                                backgroundColor: theme.card,
+                                borderColor: hexToRgba("#9e3c42", 0.34),
+                                transform: [{ scale: pressed ? 0.985 : 1 }],
+                              },
+                            ]}
+                          >
+                            <LightLeatherSurface theme={theme} radius={16} />
+                            <Icon name="trash" size={15} color={deleteInk} />
+                            <Text
+                              style={[
+                                styles.stitchedDeleteTriggerText,
+                                { color: deleteInk },
+                              ]}
+                            >
+                              Delete card
+                            </Text>
+                          </Pressable>
+                        );
+                      })()
+                    ) : null}
                   </View>
                 )}
 
@@ -2993,17 +3026,9 @@ export function SheetModal({
                         const deleteInk = theme.dark ? "#f28b88" : "#9e3c42";
                         return (
                           <Pressable
-                            onPress={() =>
-                              setPendingDelete({
-                                title: `Delete "${editTarget.name}"?`,
-                                message: "Past transactions will stay in Activity.",
-                                confirmLabel: "Delete wallet",
-                                onConfirm: () => {
-                                  onDeleteWallet(editTarget);
-                                  onDone(`${editTarget.name} deleted`);
-                                },
-                              })
-                            }
+                            onPress={() => onDeleteWallet(editTarget)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${editTarget.name}`}
                             style={({ pressed }) => [
                               styles.stitchedDeleteTriggerBtn,
                               {
@@ -3022,7 +3047,7 @@ export function SheetModal({
                                 { color: deleteInk },
                               ]}
                             >
-                              Delete wallet
+                              Delete card
                             </Text>
                           </Pressable>
                         );
@@ -4894,7 +4919,7 @@ export function SheetModal({
                     editSrcWallet.id === editDestWallet.id));
 
               const handleSaveTxEdit = () => {
-                if (!onUpdateActivity || editInvalid || !editSrcWallet) return;
+                if (!onUpdateActivity || editInvalid || !matchedWallet || !editSrcWallet) return;
                 const now = new Date().toISOString();
                 const deltas = buildRollbackDeltas();
                 const signed = isTransfer
@@ -5581,12 +5606,14 @@ export function SheetModal({
                         ) : matchedWallet?.isHidden ? (
                           <Icon name="eye-off" size={14} color={theme.muted} />
                         ) : null}
-                        <Text style={[styles.txDetailVal, { color: theme.ink }]}>
+                        <Text style={[styles.txDetailVal, { color: matchedWallet ? theme.ink : theme.muted }]}>
                           {matchedWallet?.isHidden
                             ? "Hidden wallet"
                             : matchedWallet
                               ? `${matchedWallet.name} · ${matchedWallet.type}`
-                              : activity.wallet}
+                              : activity.wallet
+                                ? `${activity.wallet} (Deleted)`
+                                : "Deleted wallet"}
                         </Text>
                       </View>
                     </View>
@@ -5652,7 +5679,7 @@ export function SheetModal({
                   />
 
                   <View style={styles.txActionPair}>
-                    {onUpdateActivity ? (
+                    {onUpdateActivity && matchedWallet ? (
                       <Pressable
                         onPress={() => {
                           setTxEditStep(1);

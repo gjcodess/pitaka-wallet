@@ -430,15 +430,70 @@ export function isActivityIncludedWithWallets(
   return !hiddenWallets.some((w) => isActivityForWallet(item, w).matched);
 }
 
+export function isActivityMatchingSurvivingWallet(
+  item: ActivityItem,
+  targetWallet: Wallet,
+  allWallets: Wallet[]
+): boolean {
+  if (!isTransferActivity(item)) return false;
+  const targetId = getWalletLocalId(targetWallet);
+  return allWallets.some((w) => {
+    if (getWalletLocalId(w) === targetId) return false;
+    return isActivityForWallet(item, w).matched;
+  });
+}
+
+export function summarizeWalletTransactions(
+  targetWallet: Wallet,
+  activities: ActivityItem[],
+  allWallets: Wallet[]
+): {
+  totalCount: number;
+  removableIds: Set<number>;
+  removableCount: number;
+  keptTransferCount: number;
+} {
+  const removableIds = new Set<number>();
+  let totalCount = 0;
+  let keptTransferCount = 0;
+
+  for (const item of activities) {
+    if (!isActivityForWallet(item, targetWallet).matched) continue;
+    totalCount += 1;
+    if (isActivityMatchingSurvivingWallet(item, targetWallet, allWallets)) {
+      keptTransferCount += 1;
+    } else {
+      removableIds.add(item.id);
+    }
+  }
+
+  return {
+    totalCount,
+    removableIds,
+    removableCount: removableIds.size,
+    keptTransferCount,
+  };
+}
+
 export function getDisplayActivityWallet(
   item: ActivityItem,
   wallets: Wallet[]
-): { label: string; isHidden: boolean } {
+): { label: string; isHidden: boolean; isDeleted: boolean } {
   const hiddenMatch = wallets.find(
     (w) => w.isHidden && isActivityForWallet(item, w).matched
   );
   if (hiddenMatch) {
-    return { label: "Hidden wallet", isHidden: true };
+    return { label: "Hidden wallet", isHidden: true, isDeleted: false };
   }
-  return { label: item.wallet, isHidden: false };
+  const visibleMatch = wallets.find(
+    (w) => !w.isHidden && isActivityForWallet(item, w).matched
+  );
+  if (!visibleMatch && (item.walletLocalId || item.wallet)) {
+    return {
+      label: item.wallet ? `${item.wallet} (Deleted)` : "Deleted wallet",
+      isHidden: false,
+      isDeleted: true,
+    };
+  }
+  return { label: item.wallet, isHidden: false, isDeleted: false };
 }

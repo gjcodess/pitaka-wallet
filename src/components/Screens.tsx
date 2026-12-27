@@ -3887,6 +3887,7 @@ export function WalletDetailScreen({
   onTransfer,
   onEdit,
   onToggleWalletHidden,
+  onDeleteWallet,
   onTransaction,
   theme,
 }: {
@@ -3898,6 +3899,7 @@ export function WalletDetailScreen({
   onTransfer: () => void;
   onEdit: () => void;
   onToggleWalletHidden?: (wallet: Wallet) => void;
+  onDeleteWallet?: (wallet: Wallet) => void;
   onTransaction?: (item: ActivityItem) => void;
   theme: ThemeColors;
 }) {
@@ -4319,6 +4321,7 @@ export function WalletDetailScreen({
                 styles.detailHideBtn,
                 {
                   overflow: "hidden",
+                  marginBottom: onDeleteWallet ? 10 : 20,
                   backgroundColor: wallet.isHidden
                     ? theme.leather.colors[1]
                     : theme.card,
@@ -4349,6 +4352,39 @@ export function WalletDetailScreen({
                 {wallet.isHidden
                   ? "Hidden from totals · Tap to unhide"
                   : "Hide card from totals"}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {onDeleteWallet ? (
+            <Pressable
+              onPress={() => onDeleteWallet(wallet)}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${wallet.name}`}
+              style={({ pressed }) => [
+                styles.detailHideBtn,
+                {
+                  overflow: "hidden",
+                  backgroundColor: theme.card,
+                  borderColor: hexToRgba("#9e3c42", 0.34),
+                  transform: [{ scale: pressed ? 0.985 : 1 }],
+                },
+                cardShadow(theme.dark),
+              ]}
+            >
+              <LightLeatherSurface theme={theme} radius={14} />
+              <Icon
+                name="trash"
+                size={15}
+                color={theme.dark ? "#f28b88" : "#9e3c42"}
+              />
+              <Text
+                style={[
+                  styles.detailHideBtnText,
+                  { color: theme.dark ? "#f28b88" : "#9e3c42" },
+                ]}
+              >
+                Delete card
               </Text>
             </Pressable>
           ) : null}
@@ -6030,6 +6066,10 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins_700Bold",
     fontWeight: "700",
     fontSize: 12,
+    lineHeight: 15,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1,
   },
   walletOverviewHead: {
     flexDirection: "row",

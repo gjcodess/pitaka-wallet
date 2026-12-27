@@ -43,6 +43,7 @@ import {
   isAdjustmentActivity,
   isTransferActivity,
   Sheet,
+  summarizeWalletTransactions,
   Tab,
   UserProfile,
   Wallet,
@@ -1389,18 +1390,119 @@ export default function App() {
     setActivityItems(nextActivities);
   };
 
-  const handleDeleteWallet = (targetWallet: Wallet) => {
-    const parsedBg = parseWalletLogoAndBg(targetWallet.logoKey).bgPresetKey;
-    deleteCardBgFile(parsedBg);
-    const nextWallets = walletsRef.current.filter(
-      (w) => w.id !== targetWallet.id
-    );
-    walletsRef.current = nextWallets;
-    setWallets(nextWallets);
-    if (selectedId === targetWallet.id) {
-      setSelectedId(null);
+  const handleDeleteWallet = useCallback(
+    (targetWallet: Wallet, mode: "keep" | "delete" = "keep") => {
+      const parsedBg = parseWalletLogoAndBg(targetWallet.logoKey).bgPresetKey;
+      deleteCardBgFile(parsedBg);
+
+      const summary = summarizeWalletTransactions(
+        targetWallet,
+        activitiesRef.current,
+        walletsRef.current
+      );
+
+      const nextWallets = walletsRef.current.filter(
+        (w) => w.id !== targetWallet.id
+      );
+      walletsRef.current = nextWallets;
+      setWallets(nextWallets);
+
+      if (mode === "delete" && summary.removableCount > 0) {
+        const toRemove = activitiesRef.current.filter((a) =>
+          summary.removableIds.has(a.id)
+        );
+        for (const item of toRemove) {
+          deleteAttachmentFiles(item.attachments);
+        }
+        const nextActivities = activitiesRef.current.filter(
+          (a) => !summary.removableIds.has(a.id)
+        );
+        activitiesRef.current = nextActivities;
+        setActivityItems(nextActivities);
+      }
+
+      if (sheetWallet?.id === targetWallet.id || sheet === "edit") {
+        setSheet(null);
+        setSheetWalletId(null);
+      }
+      if (selectedId === targetWallet.id) {
+        setSelectedId(null);
+      }
+
+      if (summary.totalCount === 0) {
+        setToast(`${targetWallet.name} deleted`);
+      } else if (mode === "delete") {
+        const txLabel = `${summary.removableCount} transaction${
+          summary.removableCount === 1 ? "" : "s"
+        }`;
+        if (summary.keptTransferCount > 0) {
+          setToast(
+            `${targetWallet.name} deleted · ${txLabel} removed · ${summary.keptTransferCount} transfer${
+              summary.keptTransferCount === 1 ? "" : "s"
+            } kept`
+          );
+        } else {
+          setToast(`${targetWallet.name} and ${txLabel} deleted`);
+        }
+      } else {
+        setToast(`${targetWallet.name} deleted · Transactions kept`);
+      }
+    },
+    [selectedId, sheet, sheetWallet]
+  );
+
+  const [pendingDeleteWallet, setPendingDeleteWallet] = useState<Wallet | null>(null);
+  const [renderedDeleteWallet, setRenderedDeleteWallet] = useState<Wallet | null>(null);
+  const [deleteWalletTxMode, setDeleteWalletTxMode] = useState<"keep" | "delete">("keep");
+  const renderedDeleteRef = useRef<Wallet | null>(null);
+  renderedDeleteRef.current = renderedDeleteWallet;
+  const deleteSheetAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (pendingDeleteWallet) {
+      setDeleteWalletTxMode("keep");
+      deleteSheetAnim.stopAnimation();
+      deleteSheetAnim.setValue(0);
+      setRenderedDeleteWallet(pendingDeleteWallet);
+      Animated.timing(deleteSheetAnim, {
+        toValue: 1,
+        duration: MOTION_DURATIONS.base,
+        easing: MOTION_EASE,
+        useNativeDriver: true,
+      }).start();
+      return;
+    } else if (renderedDeleteRef.current) {
+      deleteSheetAnim.stopAnimation();
+      Animated.timing(deleteSheetAnim, {
+        toValue: 0,
+        duration: 175,
+        easing: MOTION_EASE_EXIT,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setRenderedDeleteWallet(null);
+      });
     }
-  };
+  }, [pendingDeleteWallet, deleteSheetAnim]);
+
+  const dismissDeleteConfirm = useCallback(
+    (onDone?: () => void) => {
+      Animated.timing(deleteSheetAnim, {
+        toValue: 0,
+        duration: 175,
+        easing: MOTION_EASE_EXIT,
+        useNativeDriver: true,
+      }).start(() => {
+        setPendingDeleteWallet(null);
+        setRenderedDeleteWallet(null);
+        onDone?.();
+      });
+    },
+    [deleteSheetAnim]
+  );
+
+  const handleRequestDeleteWallet = useCallback((targetWallet: Wallet) => {
+    setPendingDeleteWallet(targetWallet);
+  }, []);
 
   const handleReorderWallets = useCallback((nextWallets: Wallet[]) => {
     const nowIso = new Date().toISOString();
@@ -1510,6 +1612,7 @@ export default function App() {
     confirmEraseOpen: false,
     renderedExitConfirm: false,
     renderedHideWallet: null as Wallet | null,
+    renderedDeleteWallet: null as Wallet | null,
     lockModalMode: null as AppLockMode | null,
     isLocked: false,
     selectedId: null as number | null,
@@ -1521,6 +1624,7 @@ export default function App() {
     confirmEraseOpen,
     renderedExitConfirm,
     renderedHideWallet,
+    renderedDeleteWallet,
     lockModalMode,
     isLocked,
     selectedId,
@@ -1528,6 +1632,7 @@ export default function App() {
   };
 
   const hasTopConfirmModal =
+    renderedDeleteWallet !== null ||
     renderedHideWallet !== null ||
     renderedExitConfirm ||
     confirmExportOpen ||
@@ -1553,6 +1658,10 @@ export default function App() {
         dismissExitConfirm();
         return true;
       }
+      if (s.renderedDeleteWallet) {
+        dismissDeleteConfirm();
+        return true;
+      }
       if (s.renderedHideWallet) {
         dismissHideConfirm();
         return true;
@@ -1576,7 +1685,7 @@ export default function App() {
       return true;
     });
     return () => sub.remove();
-  }, [hasTopConfirmModal, dismissExitConfirm, dismissHideConfirm, handleCloseWalletDetail, handleTabChange]);
+  }, [hasTopConfirmModal, dismissExitConfirm, dismissDeleteConfirm, dismissHideConfirm, handleCloseWalletDetail, handleTabChange]);
 
   const applyToggleWalletHidden = useCallback(
     (targetWallet: Wallet) => {
@@ -2106,6 +2215,7 @@ export default function App() {
                 onTransfer={() => openSheet("transfer", selected)}
                 onEdit={() => openSheet("edit", selected)}
                 onToggleWalletHidden={handleToggleWalletHidden}
+                onDeleteWallet={handleRequestDeleteWallet}
                 onTransaction={openTransactionSheet}
                 theme={theme}
               />
@@ -2196,7 +2306,7 @@ export default function App() {
             walletsRef.current = nextWallets;
             setWallets(nextWallets);
           }}
-          onDeleteWallet={handleDeleteWallet}
+          onDeleteWallet={handleRequestDeleteWallet}
           onToggleWalletHidden={handleToggleWalletHidden}
           onRecordActivity={(item) => {
             recordActivity(item);
@@ -2254,6 +2364,283 @@ export default function App() {
           onFinish={handleFinishIntro}
         />
       )}
+      {renderedDeleteWallet !== null ? (() => {
+        const target = renderedDeleteWallet;
+        const targetLocalId = getWalletLocalId(target);
+        const summary = summarizeWalletTransactions(target, activityItems, wallets);
+        const linkedFavorites = favorites.filter(
+          (f) => f.walletLocalId === targetLocalId
+        ).length;
+        const linkedSchedules = schedules.filter(
+          (s) => s.walletLocalId === targetLocalId
+        ).length;
+        const deleteInk = theme.dark ? "#f28b88" : "#9e3c42";
+        const deleteBg = "#9e3c42";
+        const canDeleteTx = summary.removableCount > 0;
+        const linkedParts: string[] = [];
+        if (linkedFavorites > 0) {
+          linkedParts.push(
+            `${linkedFavorites} favorite${linkedFavorites === 1 ? "" : "s"}`
+          );
+        }
+        if (linkedSchedules > 0) {
+          linkedParts.push(
+            `${linkedSchedules} schedule${linkedSchedules === 1 ? "" : "s"}`
+          );
+        }
+
+        return (
+          <View style={[StyleSheet.absoluteFill, styles.confirmModalRoot, { zIndex: 135 }]}>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                styles.confirmBackdrop,
+                { opacity: deleteSheetAnim },
+              ]}
+            >
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => dismissDeleteConfirm()}
+              />
+            </Animated.View>
+            <Animated.View
+              style={[
+                styles.confirmCard,
+                {
+                  overflow: "hidden",
+                  backgroundColor: theme.page,
+                  borderColor: hexToRgba(deleteBg, 0.32),
+                  transform: [
+                    {
+                      translateY: deleteSheetAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [380, 0],
+                      }),
+                    },
+                    {
+                      scale: deleteSheetAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.97, 1],
+                      }),
+                    },
+                  ],
+                },
+                cardShadow(theme.dark),
+              ]}
+            >
+              <SaffianoSheetSurface theme={theme} radius={28} />
+              <View
+                style={[
+                  styles.confirmHandle,
+                  { backgroundColor: hexToRgba(theme.leather.accent, 0.26) },
+                ]}
+              />
+              <View
+                style={[
+                  styles.confirmIconBox,
+                  {
+                    backgroundColor: hexToRgba(deleteBg, theme.dark ? 0.24 : 0.12),
+                    borderColor: hexToRgba(deleteBg, 0.32),
+                  },
+                ]}
+              >
+                <Icon name="trash" size={20} color={deleteInk} />
+              </View>
+              <Text style={[styles.confirmTitle, { color: theme.ink }]}>
+                {`Delete "${target.name}"?`}
+              </Text>
+              <Text style={[styles.confirmSub, { color: theme.muted, marginBottom: summary.totalCount > 0 ? 14 : 20 }]}>
+                {summary.totalCount === 0
+                  ? "This card has no transactions. Remove it from your wallet?"
+                  : canDeleteTx
+                    ? `Choose what to do with ${summary.totalCount} transaction${
+                        summary.totalCount === 1 ? "" : "s"
+                      } linked to this card.`
+                    : `This card has ${summary.keptTransferCount} transfer${
+                        summary.keptTransferCount === 1 ? "" : "s"
+                      } with other cards, which will stay in Activity so those balances remain accurate.`}
+              </Text>
+
+              {canDeleteTx ? (
+                <View style={styles.deleteChoiceList}>
+                  <Pressable
+                    onPress={() => setDeleteWalletTxMode("keep")}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: deleteWalletTxMode === "keep" }}
+                    style={({ pressed }) => [
+                      styles.deleteChoiceCard,
+                      {
+                        overflow: "hidden",
+                        backgroundColor:
+                          deleteWalletTxMode === "keep"
+                            ? hexToRgba(theme.leather.accent, theme.dark ? 0.18 : 0.1)
+                            : theme.card,
+                        borderColor:
+                          deleteWalletTxMode === "keep"
+                            ? theme.leather.accent
+                            : hexToRgba(theme.leather.accent, 0.22),
+                        transform: [{ scale: pressed ? 0.985 : 1 }],
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <View
+                      style={[
+                        styles.deleteChoiceRadio,
+                        {
+                          borderColor:
+                            deleteWalletTxMode === "keep"
+                              ? theme.leather.accent
+                              : hexToRgba(theme.muted, 0.45),
+                        },
+                      ]}
+                    >
+                      {deleteWalletTxMode === "keep" ? (
+                        <View
+                          style={[
+                            styles.deleteChoiceRadioDot,
+                            { backgroundColor: theme.leather.accent },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.deleteChoiceTitle, { color: theme.ink }]}>
+                        Keep transactions
+                      </Text>
+                      <Text style={[styles.deleteChoiceDesc, { color: theme.muted }]}>
+                        History stays in Activity and Overview marked as Deleted.
+                      </Text>
+                    </View>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setDeleteWalletTxMode("delete")}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: deleteWalletTxMode === "delete" }}
+                    style={({ pressed }) => [
+                      styles.deleteChoiceCard,
+                      {
+                        overflow: "hidden",
+                        backgroundColor:
+                          deleteWalletTxMode === "delete"
+                            ? hexToRgba(deleteBg, theme.dark ? 0.22 : 0.1)
+                            : theme.card,
+                        borderColor:
+                          deleteWalletTxMode === "delete"
+                            ? deleteBg
+                            : hexToRgba(theme.leather.accent, 0.22),
+                        transform: [{ scale: pressed ? 0.985 : 1 }],
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <View
+                      style={[
+                        styles.deleteChoiceRadio,
+                        {
+                          borderColor:
+                            deleteWalletTxMode === "delete"
+                              ? deleteBg
+                              : hexToRgba(theme.muted, 0.45),
+                        },
+                      ]}
+                    >
+                      {deleteWalletTxMode === "delete" ? (
+                        <View
+                          style={[
+                            styles.deleteChoiceRadioDot,
+                            { backgroundColor: deleteBg },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.deleteChoiceTitle, { color: theme.ink }]}>
+                        Delete transactions
+                      </Text>
+                      <Text style={[styles.deleteChoiceDesc, { color: theme.muted }]}>
+                        {`Remove ${summary.removableCount} transaction${
+                          summary.removableCount === 1 ? "" : "s"
+                        } and receipt photos.${
+                          summary.keptTransferCount > 0
+                            ? ` ${summary.keptTransferCount} transfer${
+                                summary.keptTransferCount === 1 ? "" : "s"
+                              } with other cards will stay.`
+                            : ""
+                        }`}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {linkedParts.length > 0 ? (
+                <Text
+                  style={[
+                    styles.deleteLinkedNote,
+                    { color: theme.muted },
+                  ]}
+                >
+                  {`Also referenced by ${linkedParts.join(" and ")}. They will show as wallet unavailable.`}
+                </Text>
+              ) : null}
+
+              <View style={styles.confirmBtnRow}>
+                <ScalePressable
+                  onPress={() => dismissDeleteConfirm()}
+                  scaleTo={0.965}
+                  style={[
+                    styles.confirmBtn,
+                    {
+                      overflow: "hidden",
+                      backgroundColor: theme.card,
+                      borderColor: hexToRgba(theme.leather.accent, 0.26),
+                    },
+                  ]}
+                >
+                  <LightLeatherSurface theme={theme} radius={16} />
+                  <Text style={[styles.confirmCancelText, { color: theme.ink }]}>
+                    Cancel
+                  </Text>
+                </ScalePressable>
+                <ScalePressable
+                  onPress={() => {
+                    const mode = canDeleteTx ? deleteWalletTxMode : "keep";
+                    dismissDeleteConfirm(() => {
+                      handleDeleteWallet(target, mode);
+                    });
+                  }}
+                  scaleTo={0.965}
+                  style={[
+                    styles.confirmBtn,
+                    {
+                      overflow: "hidden",
+                      backgroundColor: "#8f2f34",
+                      borderColor: "#6d2024",
+                    },
+                    cardShadow(theme.dark),
+                  ]}
+                >
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={["#b04247", "#933338", "#742327"]}
+                    locations={[0, 0.55, 1]}
+                    start={{ x: 0.1, y: 0 }}
+                    end={{ x: 0.9, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <View pointerEvents="none" style={styles.confirmDestructiveStitch} />
+                  <Icon name="trash" size={15} color="#ffffff" />
+                  <Text style={styles.confirmPrimaryText}>
+                    Delete card
+                  </Text>
+                </ScalePressable>
+              </View>
+            </Animated.View>
+          </View>
+        );
+      })() : null}
       {renderedHideWallet !== null ? (
         <View style={[StyleSheet.absoluteFill, styles.confirmModalRoot, { zIndex: 120 }]}>
           <Animated.View
@@ -2699,6 +3086,7 @@ const styles = StyleSheet.create({
     fontSize: 18,
     textAlign: "center",
     marginBottom: 6,
+    includeFontPadding: false,
   },
   confirmSub: {
     fontFamily: "Poppins_500Medium",
@@ -2707,6 +3095,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
     marginBottom: 20,
+    includeFontPadding: false,
   },
   confirmBtnRow: {
     flexDirection: "row",
@@ -2727,11 +3116,81 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins_700Bold",
     fontWeight: "700",
     fontSize: 13,
+    lineHeight: 16,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   confirmPrimaryText: {
     color: "#ffffff",
     fontFamily: "Poppins_700Bold",
     fontWeight: "700",
     fontSize: 13,
+    lineHeight: 16,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1.5,
+  },
+  confirmDestructiveStitch: {
+    position: "absolute",
+    top: 4,
+    bottom: 4,
+    left: 4,
+    right: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "rgba(255, 255, 255, 0.34)",
+  },
+  deleteChoiceList: {
+    width: "100%",
+    gap: 10,
+    marginBottom: 14,
+  },
+  deleteChoiceCard: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  deleteChoiceRadio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteChoiceRadioDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  deleteChoiceTitle: {
+    fontFamily: "Poppins_700Bold",
+    fontWeight: "700",
+    fontSize: 13,
+    marginBottom: 1,
+    includeFontPadding: false,
+  },
+  deleteChoiceDesc: {
+    fontFamily: "Poppins_500Medium",
+    fontWeight: "500",
+    fontSize: 11.5,
+    lineHeight: 16,
+    includeFontPadding: false,
+  },
+  deleteLinkedNote: {
+    fontFamily: "Poppins_500Medium",
+    fontWeight: "500",
+    fontSize: 11,
+    lineHeight: 15,
+    textAlign: "center",
+    marginBottom: 14,
+    includeFontPadding: false,
   },
 });
