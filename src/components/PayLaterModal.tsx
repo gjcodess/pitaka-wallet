@@ -36,6 +36,7 @@ import { DateTimePickerField } from "./DateTimePicker";
 import {
   cardShadow,
   DarkLeatherSurface,
+  EdgeFade,
   hexToRgba,
   LightLeatherSurface,
   SaffianoSheetSurface,
@@ -114,7 +115,12 @@ export const PayLaterModal = React.memo(function PayLaterModal({
   const [pDate, setPDate] = useState(todayIsoDate);
 
   const sheetAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const bodyScrollY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
+
+  useEffect(() => {
+    bodyScrollY.setValue(0);
+  }, [mode.type, bodyScrollY]);
 
   const hasDiscreetHiddenWallets = useMemo(
     () => wallets.some(isDiscreetHiddenWallet),
@@ -789,11 +795,17 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                   </Pressable>
                 </View>
 
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  style={styles.scroll}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 10 }}
-                >
+                <View style={{ flex: 1, position: "relative" }}>
+                  <Animated.ScrollView
+                    showsVerticalScrollIndicator={false}
+                    style={styles.scroll}
+                    contentContainerStyle={{ gap: 12, paddingTop: 6, paddingBottom: 18 }}
+                    scrollEventThrottle={16}
+                    onScroll={Animated.event(
+                      [{ nativeEvent: { contentOffset: { y: bodyScrollY } } }],
+                      { useNativeDriver: true }
+                    )}
+                  >
                   {/* Month-by-month horizontal strip */}
                   <ScrollView
                     horizontal
@@ -1005,7 +1017,19 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                       ))}
                     </View>
                   ) : null}
-                </ScrollView>
+                  </Animated.ScrollView>
+                  <EdgeFade
+                    position="top"
+                    color={theme.page}
+                    size={22}
+                    opacity={bodyScrollY.interpolate({
+                      inputRange: [0, 20],
+                      outputRange: [0, 1],
+                      extrapolate: "clamp",
+                    })}
+                  />
+                  <EdgeFade position="bottom" color={theme.page} size={26} />
+                </View>
 
                 <View style={styles.footer}>
                   <ScalePressable
@@ -1073,11 +1097,17 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                   </View>
                 </View>
 
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  style={styles.scroll}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 10 }}
-                >
+                <View style={{ flex: 1, position: "relative" }}>
+                  <Animated.ScrollView
+                    showsVerticalScrollIndicator={false}
+                    style={styles.scroll}
+                    contentContainerStyle={{ gap: 12, paddingTop: 6, paddingBottom: 18 }}
+                    scrollEventThrottle={16}
+                    onScroll={Animated.event(
+                      [{ nativeEvent: { contentOffset: { y: bodyScrollY } } }],
+                      { useNativeDriver: true }
+                    )}
+                  >
                   {/* Live Dark Leather Plan Preview */}
                   <View
                     style={[
@@ -1292,7 +1322,19 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                     onChange={(nextDate) => setPDate(dateToIsoDate(nextDate))}
                     theme={theme}
                   />
-                </ScrollView>
+                  </Animated.ScrollView>
+                  <EdgeFade
+                    position="top"
+                    color={theme.page}
+                    size={22}
+                    opacity={bodyScrollY.interpolate({
+                      inputRange: [0, 20],
+                      outputRange: [0, 1],
+                      extrapolate: "clamp",
+                    })}
+                  />
+                  <EdgeFade position="bottom" color={theme.page} size={26} />
+                </View>
 
                 <View style={styles.footer}>
                   {mode.editingId ? (
