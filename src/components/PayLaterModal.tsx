@@ -1064,85 +1064,175 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                 <ScrollView
                   showsVerticalScrollIndicator={false}
                   style={styles.scroll}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 8 }}
+                  contentContainerStyle={{ gap: 12, paddingBottom: 10 }}
                 >
-                  <View style={{ gap: 6 }}>
-                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                  {/* Live Dark Leather Plan Preview */}
+                  <View
+                    style={[
+                      styles.planHeroCard,
+                      {
+                        overflow: "hidden",
+                        borderColor: theme.leather.edge,
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <DarkLeatherSurface theme={theme} radius={20} />
+                    <View style={styles.planHeroTopRow}>
+                      <Text style={styles.planHeroEyebrow} numberOfLines={1}>
+                        {pTitle.trim() || "NEW PURCHASE"}
+                      </Text>
+                      <View style={styles.planHeroBadge}>
+                        <Text style={styles.planHeroBadgeText}>
+                          {pMonths === 1 ? "1 MONTH" : `${pMonths} MONTHS`}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.planHeroAmtRow}>
+                      <Text
+                        style={[
+                          styles.planHeroAmt,
+                          parsedMonthly <= 0 && { opacity: 0.6 },
+                        ]}
+                      >
+                        {money(parsedMonthly)}
+                      </Text>
+                      <Text style={styles.planHeroPerMo}>
+                        {pMonths === 1 ? "once" : "/ month"}
+                      </Text>
+                    </View>
+                    <View style={styles.planHeroMetaRow}>
+                      <Text style={styles.planHeroMetaText}>
+                        {`Total ${money(totalPlan)}`}
+                      </Text>
+                      <Text style={styles.planHeroMetaText}>
+                        {pMonths === 1
+                          ? formatMonthKeyLabel(pStartMonth, "long")
+                          : `${formatMonthKeyLabel(pStartMonth, "short")} – ${formatMonthKeyLabel(endMonthKey, "long")}`}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Item Name */}
+                  <View
+                    style={[
+                      styles.stitchedFieldBox,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.24),
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <Text style={[styles.stitchedFieldLabel, { color: theme.muted }]}>
                       Item / order name
                     </Text>
-                    <TextInput
-                      value={pTitle}
-                      onChangeText={setPTitle}
-                      placeholder="e.g. Running shoes"
-                      placeholderTextColor={theme.muted}
-                      style={[
-                        styles.purchaseInput,
-                        {
-                          color: theme.ink,
-                          backgroundColor: theme.card,
-                          borderColor: hexToRgba(theme.leather.accent, 0.24),
-                        },
-                      ]}
-                    />
+                    <View style={styles.stitchedInputRow}>
+                      <Icon name="bag" size={15} color={theme.leather.accent} />
+                      <TextInput
+                        value={pTitle}
+                        onChangeText={setPTitle}
+                        placeholder="e.g. Running shoes"
+                        placeholderTextColor={hexToRgba(theme.muted, 0.72)}
+                        style={[styles.stitchedFieldInput, { color: theme.ink }]}
+                      />
+                    </View>
                   </View>
 
-                  <View style={{ gap: 6 }}>
-                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
-                      Monthly amount (₱)
+                  {/* Monthly Amount */}
+                  <View
+                    style={[
+                      styles.stitchedFieldBox,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.24),
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <Text style={[styles.stitchedFieldLabel, { color: theme.muted }]}>
+                      Monthly amount
                     </Text>
-                    <TextInput
-                      value={pAmountText}
-                      onChangeText={setPAmountText}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      placeholderTextColor={theme.muted}
-                      style={[
-                        styles.purchaseInput,
-                        {
-                          color: theme.ink,
-                          backgroundColor: theme.card,
-                          borderColor: hexToRgba(theme.leather.accent, 0.24),
-                        },
-                      ]}
-                    />
+                    <View style={styles.stitchedInputRow}>
+                      <Text style={[styles.pesoFieldPrefix, { color: theme.leather.accent }]}>
+                        ₱
+                      </Text>
+                      <TextInput
+                        value={pAmountText}
+                        onChangeText={setPAmountText}
+                        keyboardType="decimal-pad"
+                        placeholder="0.00"
+                        placeholderTextColor={hexToRgba(theme.muted, 0.72)}
+                        style={[
+                          styles.stitchedFieldInput,
+                          { color: theme.ink, fontSize: 16, fontFamily: "Poppins_700Bold" },
+                        ]}
+                      />
+                    </View>
                   </View>
 
+                  {/* Start Month Stepper */}
                   <View style={{ gap: 6 }}>
-                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted, marginLeft: 4 }]}>
                       Start month
                     </Text>
                     <View
                       style={[
                         styles.monthStepper,
                         {
+                          overflow: "hidden",
                           backgroundColor: theme.card,
                           borderColor: hexToRgba(theme.leather.accent, 0.24),
                         },
                       ]}
                     >
+                      <LightLeatherSurface theme={theme} radius={16} />
                       <Pressable
                         onPress={() => setPStartMonth((m) => shiftMonthKey(m, -1))}
-                        style={styles.monthStepBtn}
+                        style={({ pressed }) => [
+                          styles.monthStepBtn,
+                          {
+                            backgroundColor: hexToRgba(
+                              theme.leather.accent,
+                              theme.dark ? 0.22 : 0.1
+                            ),
+                            borderColor: hexToRgba(theme.leather.accent, 0.22),
+                            transform: [{ scale: pressed ? 0.92 : 1 }],
+                          },
+                        ]}
                       >
-                        <Icon name="back" size={16} color={theme.leather.accent} />
+                        <Icon name="back" size={15} color={theme.leather.accent} />
                       </Pressable>
                       <Text style={[styles.monthStepText, { color: theme.ink }]}>
                         {formatMonthKeyLabel(pStartMonth, "long")}
                       </Text>
                       <Pressable
                         onPress={() => setPStartMonth((m) => shiftMonthKey(m, 1))}
-                        style={styles.monthStepBtn}
+                        style={({ pressed }) => [
+                          styles.monthStepBtn,
+                          {
+                            backgroundColor: hexToRgba(
+                              theme.leather.accent,
+                              theme.dark ? 0.22 : 0.1
+                            ),
+                            borderColor: hexToRgba(theme.leather.accent, 0.22),
+                            transform: [{ scale: pressed ? 0.92 : 1 }],
+                          },
+                        ]}
                       >
-                        <Icon name="chevron" size={16} color={theme.leather.accent} />
+                        <Icon name="chevron" size={15} color={theme.leather.accent} />
                       </Pressable>
                     </View>
                   </View>
 
+                  {/* Duration */}
                   <View style={{ gap: 6 }}>
-                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted, marginLeft: 4 }]}>
                       Duration
                     </Text>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <View style={{ flexDirection: "row", gap: 6 }}>
                       {[1, 2, 3, 6, 12].map((m) => {
                         const active = pMonths === m;
                         return (
@@ -1152,6 +1242,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                             style={[
                               styles.durationChip,
                               {
+                                flex: 1,
                                 overflow: "hidden",
                                 backgroundColor: active
                                   ? theme.leather.colors[1]
@@ -1172,8 +1263,9 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                                 styles.durationChipText,
                                 { color: active ? "#ffffff" : theme.ink },
                               ]}
+                              numberOfLines={1}
                             >
-                              {m === 1 ? "1 mo" : `${m} mos`}
+                              {m === 1 ? "1 mo" : `${m}m`}
                             </Text>
                           </Pressable>
                         );
@@ -1181,56 +1273,52 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                     </View>
                   </View>
 
-                  <View style={{ gap: 6 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <Text style={[styles.fieldLabel, { color: theme.muted, marginBottom: 0 }]}>
-                        Purchase date (YYYY-MM-DD)
+                  {/* Purchase Date */}
+                  <View
+                    style={[
+                      styles.stitchedFieldBox,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.24),
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <View style={styles.dateFieldHeader}>
+                      <Text style={[styles.stitchedFieldLabel, { color: theme.muted, marginBottom: 0 }]}>
+                        Purchase date
                       </Text>
-                      <Pressable onPress={() => setPDate(todayIsoDate())} hitSlop={8}>
+                      <Pressable
+                        onPress={() => setPDate(todayIsoDate())}
+                        hitSlop={6}
+                        style={[
+                          styles.todayPillBtn,
+                          {
+                            backgroundColor: hexToRgba(
+                              theme.leather.accent,
+                              theme.dark ? 0.2 : 0.1
+                            ),
+                            borderColor: hexToRgba(theme.leather.accent, 0.22),
+                          },
+                        ]}
+                      >
                         <Text style={[styles.todayResetText, { color: theme.leather.accent }]}>
                           Today
                         </Text>
                       </Pressable>
                     </View>
-                    <TextInput
-                      value={pDate}
-                      onChangeText={setPDate}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={theme.muted}
-                      style={[
-                        styles.purchaseInput,
-                        {
-                          color: theme.ink,
-                          backgroundColor: theme.card,
-                          borderColor: hexToRgba(theme.leather.accent, 0.24),
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  {parsedMonthly > 0 ? (
-                    <View
-                      style={[
-                        styles.planSummaryBox,
-                        {
-                          backgroundColor: hexToRgba(
-                            theme.leather.accent,
-                            theme.dark ? 0.16 : 0.08
-                          ),
-                          borderColor: hexToRgba(theme.leather.accent, 0.22),
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.planSummaryText, { color: theme.ink }]}>
-                        {`${money(parsedMonthly)}/mo × ${pMonths} mo${pMonths > 1 ? "s" : ""} = ${money(totalPlan)} total`}
-                      </Text>
-                      <Text style={[styles.breakdownMeta, { color: theme.muted }]}>
-                        {pMonths === 1
-                          ? `Billed in ${formatMonthKeyLabel(pStartMonth, "long")}`
-                          : `${formatMonthKeyLabel(pStartMonth, "long")} – ${formatMonthKeyLabel(endMonthKey, "long")}`}
-                      </Text>
+                    <View style={styles.stitchedInputRow}>
+                      <Icon name="calendar" size={15} color={theme.leather.accent} />
+                      <TextInput
+                        value={pDate}
+                        onChangeText={setPDate}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor={hexToRgba(theme.muted, 0.72)}
+                        style={[styles.stitchedFieldInput, { color: theme.ink }]}
+                      />
                     </View>
-                  ) : null}
+                  </View>
                 </ScrollView>
 
                 <View style={styles.footer}>
@@ -2334,6 +2422,119 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 10,
   },
+  planHeroCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 6,
+  },
+  planHeroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  planHeroEyebrow: {
+    flex: 1,
+    color: "rgba(255,255,255,0.78)",
+    fontFamily: "Poppins_700Bold",
+    fontSize: 11,
+    letterSpacing: 0.7,
+    includeFontPadding: false,
+  },
+  planHeroBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+    backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  planHeroBadgeText: {
+    color: "#ffffff",
+    fontFamily: "Poppins_700Bold",
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    includeFontPadding: false,
+  },
+  planHeroAmtRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 6,
+    marginTop: 2,
+  },
+  planHeroAmt: {
+    color: "#ffffff",
+    fontFamily: "Poppins_800ExtraBold",
+    fontSize: 24,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  planHeroPerMo: {
+    color: "rgba(255,255,255,0.74)",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 12,
+    includeFontPadding: false,
+  },
+  planHeroMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.14)",
+    paddingTop: 8,
+    marginTop: 2,
+  },
+  planHeroMetaText: {
+    color: "rgba(255,255,255,0.82)",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 11,
+    includeFontPadding: false,
+  },
+  stitchedFieldBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  stitchedFieldLabel: {
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 10.5,
+    marginBottom: 4,
+    includeFontPadding: false,
+  },
+  stitchedInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  pesoFieldPrefix: {
+    fontFamily: "Poppins_800ExtraBold",
+    fontSize: 16,
+    lineHeight: 20,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+  },
+  stitchedFieldInput: {
+    flex: 1,
+    paddingVertical: 2,
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 14,
+    lineHeight: 19,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+  },
+  dateFieldHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  todayPillBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 2.5,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
   purchaseInput: {
     height: 44,
     borderRadius: 14,
@@ -2346,18 +2547,19 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
   },
   monthStepper: {
-    height: 44,
-    borderRadius: 14,
+    height: 48,
+    borderRadius: 16,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
   },
   monthStepBtn: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: 11,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2365,10 +2567,11 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins_700Bold",
     fontSize: 13.5,
     includeFontPadding: false,
+    marginTop: 1,
   },
   durationChip: {
-    paddingHorizontal: 13,
-    height: 36,
+    paddingHorizontal: 6,
+    height: 38,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
