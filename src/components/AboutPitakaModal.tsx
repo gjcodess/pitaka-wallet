@@ -143,6 +143,9 @@ export const AboutPitakaModal = React.memo(function AboutPitakaModal({
   const { height: windowHeight } = useWindowDimensions();
   const sheetStartY = Math.max(windowHeight, 560) + 40;
   const [page, setPage] = useState<AboutPage>(initialPage);
+  const [expandedVersions, setExpandedVersions] = useState<Record<string, boolean>>(() => ({
+    [PATCH_NOTES[0]?.version ?? ""]: true,
+  }));
   const openAnim = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
@@ -338,70 +341,97 @@ export const AboutPitakaModal = React.memo(function AboutPitakaModal({
                   <Text style={[styles.sectionLabel, { color: theme.ink }]}>
                     Patch notes
                   </Text>
-                  {PATCH_NOTES.map((release) => (
-                    <View
-                      key={release.version}
-                      style={[
-                        styles.cardOuter,
-                        {
-                          backgroundColor: theme.card,
-                          borderColor: hexToRgba(theme.leather.accent, 0.22),
-                        },
-                        styles.softCardShadow,
-                      ]}
-                    >
-                      <View style={styles.cardInnerClip}>
-                        <LightLeatherSurface theme={theme} radius={20} />
-                        <View style={styles.cardBoxBody}>
-                      <View style={styles.releaseHeader}>
-                        <View style={styles.releaseTitleWrap}>
-                          <Text style={[styles.releaseVer, { color: theme.ink }]}>
-                            {release.version}
-                          </Text>
-                          <View
-                            style={[
-                              styles.releaseBadge,
-                              {
-                                backgroundColor: hexToRgba(
-                                  theme.leather.accent,
-                                  0.12
-                                ),
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.releaseBadgeText,
-                                { color: theme.leather.accent },
+                  {PATCH_NOTES.map((release) => {
+                    const isExpanded = Boolean(expandedVersions[release.version]);
+                    return (
+                      <View
+                        key={release.version}
+                        style={[
+                          styles.cardOuter,
+                          {
+                            backgroundColor: theme.card,
+                            borderColor: hexToRgba(theme.leather.accent, 0.22),
+                          },
+                          styles.softCardShadow,
+                        ]}
+                      >
+                        <View style={styles.cardInnerClip}>
+                          <LightLeatherSurface theme={theme} radius={20} />
+                          <View style={styles.cardBoxBody}>
+                            <Pressable
+                              onPress={() =>
+                                setExpandedVersions((prev) => ({
+                                  ...prev,
+                                  [release.version]: !prev[release.version],
+                                }))
+                              }
+                              accessibilityRole="button"
+                              accessibilityState={{ expanded: isExpanded }}
+                              style={({ pressed }) => [
+                                styles.releaseHeader,
+                                { opacity: pressed ? 0.72 : 1 },
                               ]}
                             >
-                              {release.label}
+                              <View style={styles.releaseTitleWrap}>
+                                <Text style={[styles.releaseVer, { color: theme.ink }]}>
+                                  {release.version}
+                                </Text>
+                                <View
+                                  style={[
+                                    styles.releaseBadge,
+                                    {
+                                      backgroundColor: hexToRgba(
+                                        theme.leather.accent,
+                                        0.12
+                                      ),
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.releaseBadgeText,
+                                      { color: theme.leather.accent },
+                                    ]}
+                                  >
+                                    {release.label}
+                                  </Text>
+                                </View>
+                              </View>
+                              <View
+                                style={{
+                                  transform: [
+                                    { rotate: isExpanded ? "180deg" : "0deg" },
+                                  ],
+                                }}
+                              >
+                                <Icon name="down" size={16} color={theme.muted} />
+                              </View>
+                            </Pressable>
+                            <Text style={[styles.releaseSummary, { color: theme.muted }]}>
+                              {release.summary}
                             </Text>
+                            {isExpanded ? (
+                              <View style={styles.bulletList}>
+                                {release.items.map((item) => (
+                                  <View key={item} style={styles.bulletRow}>
+                                    <View
+                                      style={[
+                                        styles.bulletDot,
+                                        { backgroundColor: theme.leather.accent },
+                                      ]}
+                                    />
+                                    <Text style={[styles.bulletText, { color: theme.ink }]}>
+                                      {item}
+                                    </Text>
+                                  </View>
+                                ))}
+                              </View>
+                            ) : null}
                           </View>
                         </View>
                       </View>
-                      <Text style={[styles.releaseSummary, { color: theme.muted }]}>
-                        {release.summary}
-                      </Text>
-                      <View style={styles.bulletList}>
-                        {release.items.map((item) => (
-                          <View key={item} style={styles.bulletRow}>
-                            <View
-                              style={[
-                                styles.bulletDot,
-                                { backgroundColor: theme.leather.accent },
-                              ]}
-                            />
-                            <Text style={[styles.bulletText, { color: theme.ink }]}>
-                              {item}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                        </View>
-                      </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               </>
             ) : (
