@@ -11,7 +11,14 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
-import { ActivityItem, money, Tab, Tone } from "../types/wallet";
+import {
+  ActivityItem,
+  formatActivityDisplayDate,
+  getActivityDate,
+  money,
+  Tab,
+  Tone,
+} from "../types/wallet";
 import { MOTION_EASE, MOTION_EASE_EXIT, ScalePressable } from "../lib/motion";
 import { Icon } from "./Icon";
 
@@ -811,7 +818,10 @@ export function TxRow({
             : `${isPositive ? "+" : "-"} ${money(Math.abs(item.amount))}`}
         </Text>
         <Text style={[styles.txDate, { color: theme.muted }]} numberOfLines={1}>
-          {dateLabel ?? item.date.replace(/,\s*/, " · ")}
+          {dateLabel ??
+            (item.occurredAt
+              ? formatActivityDisplayDate(getActivityDate(item))
+              : item.date.replace(/,\s*/, " · "))}
         </Text>
       </View>
     </ScalePressable>

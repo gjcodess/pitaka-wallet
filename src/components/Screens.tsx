@@ -33,6 +33,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ActivityItem,
   EXPENSE_CATEGORIES,
+  formatActivityDayGroup,
   getActivityDate,
   getDisplayActivityWallet,
   INCOME_CATEGORIES,
@@ -1984,10 +1985,18 @@ export const ActivityScreen = React.memo(function ActivityScreen({
     const groups: { dateLabel: string; dayNet: number; items: ActivityItem[] }[] = [];
     const byDate = new Map<string, { dateLabel: string; dayNet: number; items: ActivityItem[] }>();
     for (const item of pageItems) {
-      const rawDate = (item.date || "Recent").trim();
-      const dateLabel =
-        (rawDate.includes("·") ? rawDate.split("·")[0] : rawDate.split(",")[0]).trim() ||
-        "Recent";
+      let dateLabel: string;
+      if (item.occurredAt) {
+        dateLabel = formatActivityDayGroup(
+          getActivityDate(item, monthSpending.referenceDate),
+          monthSpending.referenceDate
+        );
+      } else {
+        const rawDate = (item.date || "Recent").trim();
+        dateLabel =
+          (rawDate.includes("·") ? rawDate.split("·")[0] : rawDate.split(",")[0]).trim() ||
+          "Recent";
+      }
       let group = byDate.get(dateLabel);
       if (!group) {
         group = { dateLabel, dayNet: 0, items: [] };

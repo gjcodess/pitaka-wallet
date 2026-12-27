@@ -406,13 +406,16 @@ export function getActivityDate(
   referenceDate: Date = new Date()
 ): Date {
   const raw = item.date?.trim() || "";
-  const labelDate = raw ? parseDateFromLabel(raw, referenceDate) : null;
+  const isRelativeLabel = /^(today|yesterday|tomorrow)\b/i.test(raw);
+  const labelDate =
+    raw && !isRelativeLabel ? parseDateFromLabel(raw, referenceDate) : null;
 
   if (item.occurredAt) {
     const parsed = new Date(item.occurredAt);
     if (!Number.isNaN(parsed.getTime())) {
-      // Guard against legacy seeded rows where occurredAt was saved as "now"
-      // for every row despite distinct date labels (e.g. "May 29, 10:06 AM").
+      // Only guard against legacy seeded rows with absolute date labels
+      // (e.g. "May 29, 10:06 AM"). Never let relative labels like "Today"
+      // override a real saved occurredAt timestamp.
       if (
         labelDate &&
         (parsed.getFullYear() !== labelDate.getFullYear() ||
@@ -426,7 +429,45 @@ export function getActivityDate(
       return parsed;
     }
   }
-  return labelDate ?? new Date(referenceDate);
+  return (raw ? parseDateFromLabel(raw, referenceDate) : null) ?? new Date(referenceDate);
+}
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+export function formatActivityDayGroup(
+  date: Date,
+  now: Date = new Date()
+): string {
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  if (isSameCalendarDay(date, now)) return "Today";
+  if (isSameCalendarDay(date, yesterday)) return "Yesterday";
+  if (isSameCalendarDay(date, tomorrow)) return "Tomorrow";
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+export function formatActivityDisplayDate(
+  date: Date,
+  now: Date = new Date()
+): string {
+  const h24 = date.getHours();
+  const m = date.getMinutes();
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  const timeStr = `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+  return `${formatActivityDayGroup(date, now)} · ${timeStr}`;
 }
 
 export function isActivityIncludedWithWallets(
