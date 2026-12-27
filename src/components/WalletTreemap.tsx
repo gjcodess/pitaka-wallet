@@ -220,20 +220,75 @@ export const WalletTreemap = React.memo(function WalletTreemap({
   const animMapRef = useRef<Map<number, TileAnim>>(new Map());
   const mountedIdsRef = useRef<Set<number>>(new Set());
 
-  const positiveCount = useMemo(
-    () => wallets.filter((w) => w.balance > 0).length,
+  const positiveWallets = useMemo(
+    () =>
+      wallets
+        .filter((w) => w.balance > 0)
+        .sort((a, b) => b.balance - a.balance),
     [wallets]
   );
+  const totalPositiveBalance = useMemo(
+    () => positiveWallets.reduce((sum, w) => sum + w.balance, 0),
+    [positiveWallets]
+  );
+  const { majorWallets, minorWallets } = useMemo(() => {
+    if (positiveWallets.length <= 3 || totalPositiveBalance <= 0) {
+      return {
+        majorWallets: positiveWallets,
+        minorWallets: [] as { wallet: Wallet; pct: number }[],
+      };
+    }
+    const major: Wallet[] = [];
+    const minor: { wallet: Wallet; pct: number }[] = [];
+    for (let i = 0; i < positiveWallets.length; i++) {
+      const w = positiveWallets[i];
+      const pct = (w.balance / totalPositiveBalance) * 100;
+      if (i < 2 || pct >= 5) {
+        major.push(w);
+      } else {
+        minor.push({ wallet: w, pct: Math.max(1, Math.round(pct)) });
+      }
+    }
+    // If only 1 card would be in minor, keep it in the treemap unless tiny (< 3%).
+    if (minor.length === 1 && minor[0].pct >= 3) {
+      return {
+        majorWallets: positiveWallets,
+        minorWallets: [] as { wallet: Wallet; pct: number }[],
+      };
+    }
+    return { majorWallets: major, minorWallets: minor };
+  }, [positiveWallets, totalPositiveBalance]);
+
+  const positiveCount = positiveWallets.length;
   const zeroWallets = useMemo(
     () => wallets.filter((w) => w.balance <= 0),
     [wallets]
   );
-  const canvasHeight = positiveCount > 4 ? 236 : positiveCount > 2 ? 196 : 148;
+  const canvasHeight = majorWallets.length > 4 ? 228 : majorWallets.length > 2 ? 192 : 168;
 
-  const tiles = useMemo(
-    () => computeSquarifiedTreemap(wallets, canvasWidth, canvasHeight, 7),
-    [wallets, canvasWidth, canvasHeight]
-  );
+  const tiles = useMemo(() => {
+    if (totalPositiveBalance <= 0) return [];
+    const layoutWallets =
+      minorWallets.length > 0 ? majorWallets : positiveWallets;
+    const rawTiles = computeSquarifiedTreemap(
+      layoutWallets,
+      canvasWidth,
+      canvasHeight,
+      7
+    );
+    // Keep % accurate relative to the full portfolio total
+    return rawTiles.map((t) => ({
+      ...t,
+      pct: Math.round((t.wallet.balance / totalPositiveBalance) * 100),
+    }));
+  }, [
+    majorWallets,
+    minorWallets.length,
+    positiveWallets,
+    totalPositiveBalance,
+    canvasWidth,
+    canvasHeight,
+  ]);
 
   const getAnim = (tile: TreemapTileLayout): TileAnim => {
     let entry = animMapRef.current.get(tile.wallet.id);
@@ -336,7 +391,7 @@ export const WalletTreemap = React.memo(function WalletTreemap({
         </Text>
         <View style={styles.catHeaderRight}>
           <Text style={[styles.sub, { color: theme.muted }]}>
-            {tiles.length} {tiles.length === 1 ? "card" : "cards"}
+            {positiveCount} {positiveCount === 1 ? "card" : "cards"}
           </Text>
           {onViewAll ? (
             <Pressable
@@ -388,6 +443,7 @@ export const WalletTreemap = React.memo(function WalletTreemap({
             : "rgba(20, 32, 26, 0.14)";
           const isCompact = w < 120 || h < 84;
           const isTiny = w < 74 || h < 54;
+          const tileRadius = Math.min(18, Math.max(8, Math.min(w, h) * 0.24));
 
           return (
             <Animated.View
@@ -409,6 +465,7 @@ export const WalletTreemap = React.memo(function WalletTreemap({
                 style={({ pressed }) => [
                   styles.tilePress,
                   {
+                    borderRadius: tileRadius,
                     backgroundColor: cardDesign
                       ? cardDesign.isDark
                         ? "#090e17"
@@ -507,6 +564,68 @@ export const WalletTreemap = React.memo(function WalletTreemap({
           );
         })}
       </View>
+
+      {minorWallets.length > 0 ? (
+        <View style={styles.minorGrid}>
+          {minorWallets.map(({ wallet, pct }) => (
+            <Pressable
+              key={wallet.id}
+              onPress={onSelectWallet ? () => onSelectWallet(wallet) : undefined}
+              disabled={!onSelectWallet}
+              style={({ pressed }) => [
+                styles.minorChip,
+                {
+                  overflow: "hidden",
+                  backgroundColor: theme.card,
+                  borderColor: hexToRgba(theme.leather.accent, 0.22),
+                  transform: [{ scale: pressed && onSelectWallet ? 0.97 : 1 }],
+                },
+                cardShadow(theme.dark),
+              ]}
+            >
+              <LightLeatherSurface theme={theme} radius={14} />
+              <WalletLogoBadge
+                logoKey={wallet.logoKey}
+                name={wallet.name}
+                mark={wallet.mark}
+                size={24}
+                radius={7}
+                ink={theme.ink}
+                fontSize={8}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.minorName, { color: theme.ink }]}
+                  numberOfLines={1}
+                >
+                  {wallet.name}
+                </Text>
+                <Text
+                  style={[styles.minorBal, { color: theme.muted }]}
+                  numberOfLines={1}
+                >
+                  {hidden ? "••••" : money(wallet.balance)}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.minorPctPill,
+                  {
+                    backgroundColor: hexToRgba(
+                      theme.leather.accent,
+                      theme.dark ? 0.22 : 0.1
+                    ),
+                  },
+                ]}
+              >
+                <Text style={[styles.minorPctText, { color: theme.leather.accent }]}>
+                  {`${pct}%`}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {zeroWallets.length > 0 ? (
         <Text style={[styles.zeroNote, { color: theme.muted }]}>
@@ -977,6 +1096,48 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     fontSize: 11,
     paddingHorizontal: 2,
+  },
+  minorGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 9,
+  },
+  minorChip: {
+    width: "48.8%",
+    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  minorName: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 11.5,
+    lineHeight: 14,
+    includeFontPadding: false,
+  },
+  minorBal: {
+    fontFamily: "Poppins_500Medium",
+    fontSize: 10.5,
+    lineHeight: 13,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  minorPctPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 99,
+  },
+  minorPctText: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 9.5,
+    lineHeight: 12,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
   },
   emptyCard: {
     borderRadius: 20,
