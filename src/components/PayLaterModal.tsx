@@ -16,12 +16,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   currentMonthKey,
+  formatMonthKeyLabel,
   getPayLaterDueStatus,
+  getPayLaterEffectiveDueAmount,
+  getPayLaterMonthBreakdown,
   getPayLaterPreset,
+  getPayLaterUpcomingMonths,
   getPayLaterWordmark,
   PAYLATER_PRESETS,
+  shiftMonthKey,
   type PayLaterAccount,
   type PayLaterPresetKey,
+  type PayLaterPurchase,
 } from "../types/paylater";
 import { isDiscreetHiddenWallet, money, type Wallet } from "../types/wallet";
 import { ScalePressable } from "../lib/motion";
@@ -38,8 +44,15 @@ import { WalletLogoBadge } from "./WalletFolder";
 
 type EditorMode =
   | { type: "list" }
+  | { type: "detail"; accountId: string; monthKey: string }
+  | { type: "purchase"; accountId: string; editingId: string | null; returnMonthKey: string }
   | { type: "edit"; editingId: string | null }
-  | { type: "pay"; item: PayLaterAccount };
+  | { type: "pay"; item: PayLaterAccount; monthKey: string };
+
+function todayIsoDate(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export const PayLaterModal = React.memo(function PayLaterModal({
   visible,
@@ -60,8 +73,8 @@ export const PayLaterModal = React.memo(function PayLaterModal({
   theme: ThemeColors;
   onSaveAccount: (item: PayLaterAccount) => void;
   onDeleteAccount: (id: string) => void;
-  onPayAccount: (item: PayLaterAccount, wallet: Wallet) => void;
-  onTogglePaid: (id: string) => void;
+  onPayAccount: (item: PayLaterAccount, wallet: Wallet, monthKey?: string) => void;
+  onTogglePaid: (id: string, monthKey?: string) => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -80,6 +93,13 @@ export const PayLaterModal = React.memo(function PayLaterModal({
   const [note, setNote] = useState("");
   const [selectedWalletId, setSelectedWalletId] = useState<number | null>(null);
   const [showHiddenInPicker, setShowHiddenInPicker] = useState(false);
+
+  // Purchase editor state
+  const [pTitle, setPTitle] = useState("");
+  const [pAmountText, setPAmountText] = useState("");
+  const [pStartMonth, setPStartMonth] = useState(currentMonthKey);
+  const [pMonths, setPMonths] = useState(3);
+  const [pDate, setPDate] = useState(todayIsoDate);
 
   const sheetAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const closingRef = useRef(false);
@@ -158,11 +178,109 @@ export const PayLaterModal = React.memo(function PayLaterModal({
 
   const unpaidTotal = useMemo(() => {
     const now = new Date();
+    const curKey = currentMonthKey(now);
     return accounts.reduce((sum, item) => {
       const st = getPayLaterDueStatus(item, now);
-      return st.paid ? sum : sum + item.dueAmount;
+      return st.paid ? sum : sum + getPayLaterEffectiveDueAmount(item, curKey);
     }, 0);
   }, [accounts]);
+
+  const openDetail = useCallback((item: PayLaterAccount, monthKey?: string) => {
+    setMode({
+      type: "detail",
+      accountId: item.id,
+      monthKey: monthKey || currentMonthKey(),
+    });
+  }, []);
+
+  const openAddPurchase = useCallback((account: PayLaterAccount, returnMonthKey?: string) => {
+    const baseMonth = returnMonthKey || currentMonthKey();
+    setPTitle("");
+    setPAmountText("");
+    setPStartMonth(baseMonth);
+    setPMonths(3);
+    setPDate(todayIsoDate());
+    setMode({
+      type: "purchase",
+      accountId: account.id,
+      editingId: null,
+      returnMonthKey: baseMonth,
+    });
+  }, []);
+
+  const openEditPurchase = useCallback(
+    (account: PayLaterAccount, purchase: PayLaterPurchase, returnMonthKey: string) => {
+      setPTitle(purchase.title);
+      setPAmountText(String(purchase.monthlyAmount));
+      setPStartMonth(purchase.startMonth);
+      setPMonths(purchase.months);
+      setPDate(purchase.purchaseDate || todayIsoDate());
+      setMode({
+        type: "purchase",
+        accountId: account.id,
+        editingId: purchase.id,
+        returnMonthKey,
+      });
+    },
+    []
+  );
+
+  const handleSavePurchase = useCallback(() => {
+    if (mode.type !== "purchase") return;
+    const account = accounts.find((a) => a.id === mode.accountId);
+    if (!account) return;
+    const monthly = Math.max(0, Number(pAmountText.replace(/,/g, "")) || 0);
+    if (monthly <= 0) return;
+    const cleanTitle = pTitle.trim() || "Purchase";
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(pDate.trim())
+      ? pDate.trim()
+      : todayIsoDate();
+    const existingList = account.purchases ?? [];
+    const nextPurchase: PayLaterPurchase = {
+      id: mode.editingId ?? `plp-${Date.now()}`,
+      title: cleanTitle,
+      monthlyAmount: Number(monthly.toFixed(2)),
+      startMonth: pStartMonth,
+      months: Math.max(1, Math.min(60, pMonths)),
+      purchaseDate: cleanDate,
+      createdAt:
+        existingList.find((p) => p.id === mode.editingId)?.createdAt ??
+        new Date().toISOString(),
+    };
+    const nextPurchases = mode.editingId
+      ? existingList.map((p) => (p.id === mode.editingId ? nextPurchase : p))
+      : [...existingList, nextPurchase];
+
+    onSaveAccount({
+      ...account,
+      purchases: nextPurchases,
+      updatedAt: new Date().toISOString(),
+    });
+    setMode({
+      type: "detail",
+      accountId: account.id,
+      monthKey: mode.returnMonthKey,
+    });
+  }, [accounts, mode, onSaveAccount, pAmountText, pDate, pMonths, pStartMonth, pTitle]);
+
+  const handleDeletePurchase = useCallback(() => {
+    if (mode.type !== "purchase" || !mode.editingId) return;
+    const account = accounts.find((a) => a.id === mode.accountId);
+    if (!account) return;
+    const nextPurchases = (account.purchases ?? []).filter(
+      (p) => p.id !== mode.editingId
+    );
+    onSaveAccount({
+      ...account,
+      purchases: nextPurchases.length ? nextPurchases : undefined,
+      updatedAt: new Date().toISOString(),
+    });
+    setMode({
+      type: "detail",
+      accountId: account.id,
+      monthKey: mode.returnMonthKey,
+    });
+  }, [accounts, mode, onSaveAccount]);
 
   const openAdd = useCallback(() => {
     const firstUnused =
@@ -195,9 +313,9 @@ export const PayLaterModal = React.memo(function PayLaterModal({
   }, []);
 
   const openPay = useCallback(
-    (item: PayLaterAccount) => {
+    (item: PayLaterAccount, targetMonthKey?: string) => {
       setSelectedWalletId(visibleWallets[0]?.id ?? null);
-      setMode({ type: "pay", item });
+      setMode({ type: "pay", item, monthKey: targetMonthKey || currentMonthKey() });
     },
     [visibleWallets]
   );
@@ -230,6 +348,8 @@ export const PayLaterModal = React.memo(function PayLaterModal({
       paidMonthsCount: validPaidM,
       note: note.trim() || undefined,
       paidMonth: existing?.paidMonth,
+      paidMonths: existing?.paidMonths,
+      purchases: existing?.purchases,
       lastPaidAt: existing?.lastPaidAt,
       updatedAt: new Date().toISOString(),
     };
@@ -241,7 +361,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
     if (mode.type !== "pay") return;
     const wallet = visibleWallets.find((w) => w.id === selectedWalletId);
     if (!wallet) return;
-    onPayAccount(mode.item, wallet);
+    onPayAccount(mode.item, wallet, mode.monthKey);
     setMode({ type: "list" });
   }, [mode, onPayAccount, selectedWalletId, visibleWallets]);
 
@@ -404,7 +524,13 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                         ]}
                       >
                         <LightLeatherSurface theme={theme} radius={18} />
-                        <View style={styles.itemTop}>
+                        <Pressable
+                          onPress={() => openDetail(item)}
+                          style={({ pressed }) => [
+                            styles.itemTop,
+                            { opacity: pressed ? 0.78 : 1 },
+                          ]}
+                        >
                           {(() => {
                             const wm = getPayLaterWordmark(item.providerKey);
                             if (wm) {
@@ -452,9 +578,11 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                               numberOfLines={1}
                             >
                               {status.label}
-                              {item.totalMonths
-                                ? ` · ${item.paidMonthsCount ?? 0}/${item.totalMonths} mos`
-                                : ""}
+                              {item.purchases?.length
+                                ? ` · ${item.purchases.length} ${item.purchases.length === 1 ? "plan" : "plans"}`
+                                : item.totalMonths
+                                  ? ` · ${item.paidMonthsCount ?? 0}/${item.totalMonths} mos`
+                                  : ""}
                               {item.note ? ` · ${item.note}` : ""}
                             </Text>
                           </View>
@@ -469,13 +597,15 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                               },
                             ]}
                           >
-                            {hidden ? "₱••••" : money(item.dueAmount)}
+                            {hidden
+                              ? "₱••••"
+                              : money(getPayLaterEffectiveDueAmount(item))}
                           </Text>
-                        </View>
+                        </Pressable>
 
                         <View style={styles.itemActions}>
                           <Pressable
-                            onPress={() => openEdit(item)}
+                            onPress={() => openAddPurchase(item)}
                             style={({ pressed }) => [
                               styles.actionChip,
                               {
@@ -487,9 +617,28 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                               },
                             ]}
                           >
-                            <Icon name="edit" size={12.5} color={theme.ink} />
+                            <Icon name="plus" size={12.5} color={theme.ink} />
                             <Text style={[styles.actionChipText, { color: theme.ink }]}>
-                              Update bill
+                              Add purchase
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() => openDetail(item)}
+                            style={({ pressed }) => [
+                              styles.actionChip,
+                              {
+                                backgroundColor: hexToRgba(
+                                  theme.leather.accent,
+                                  theme.dark ? 0.16 : 0.08
+                                ),
+                                opacity: pressed ? 0.72 : 1,
+                              },
+                            ]}
+                          >
+                            <Icon name="calendar" size={12.5} color={theme.ink} />
+                            <Text style={[styles.actionChipText, { color: theme.ink }]}>
+                              Schedule
                             </Text>
                           </Pressable>
 
@@ -514,7 +663,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                                 Paid · Undo
                               </Text>
                             </Pressable>
-                          ) : item.dueAmount > 0 && visibleWallets.length > 0 ? (
+                          ) : getPayLaterEffectiveDueAmount(item) > 0 && visibleWallets.length > 0 ? (
                             <Pressable
                               onPress={() => openPay(item)}
                               style={({ pressed }) => [
@@ -528,7 +677,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                             >
                               <DarkLeatherSurface theme={theme} radius={10} />
                               <Icon name="check" size={12.5} color="#ffffff" />
-                              <Text style={styles.payChipText}>Pay bill</Text>
+                              <Text style={styles.payChipText}>Pay</Text>
                             </Pressable>
                           ) : (
                             <Pressable
@@ -576,7 +725,575 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                 </Text>
               </ScalePressable>
             </>
-          ) : mode.type === "edit" ? (
+          ) : mode.type === "detail" ? (() => {
+            const account = accounts.find((a) => a.id === mode.accountId);
+            if (!account) return null;
+            const upcoming = getPayLaterUpcomingMonths(account, currentMonthKey(), 6);
+            const activeMonth = getPayLaterMonthBreakdown(account, mode.monthKey);
+            const allPurchases = account.purchases ?? [];
+            return (
+              <>
+                <View style={styles.header}>
+                  <ScalePressable
+                    onPress={() => setMode({ type: "list" })}
+                    scaleTo={0.92}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to PayLater list"
+                    style={[
+                      styles.backBtn,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.leather.edge,
+                        borderColor: theme.leather.edge,
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <DarkLeatherSurface theme={theme} radius={20} />
+                    <Icon name="back" size={18} color="#ffffff" />
+                  </ScalePressable>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.title, { color: theme.ink }]} numberOfLines={1}>
+                      {account.name}
+                    </Text>
+                    <Text style={[styles.subtitle, { color: theme.muted }]}>
+                      {`Due every day ${account.dueDay} · ${allPurchases.length} ${allPurchases.length === 1 ? "purchase" : "purchases"}`}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => openEdit(account)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit account"
+                    style={({ pressed }) => [
+                      styles.detailEditIconBtn,
+                      {
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.24),
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Icon name="edit" size={15} color={theme.ink} />
+                  </Pressable>
+                </View>
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  style={styles.scroll}
+                  contentContainerStyle={{ gap: 12, paddingBottom: 10 }}
+                >
+                  {/* Month-by-month horizontal strip */}
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingRight: 4 }}
+                  >
+                    {upcoming.map((m) => {
+                      const active = m.monthKey === mode.monthKey;
+                      return (
+                        <Pressable
+                          key={m.monthKey}
+                          onPress={() =>
+                            setMode({
+                              type: "detail",
+                              accountId: account.id,
+                              monthKey: m.monthKey,
+                            })
+                          }
+                          style={({ pressed }) => [
+                            styles.monthPill,
+                            {
+                              overflow: "hidden",
+                              backgroundColor: active
+                                ? theme.leather.colors[1]
+                                : theme.card,
+                              borderColor: active
+                                ? theme.leather.edge
+                                : hexToRgba(theme.leather.accent, 0.22),
+                              opacity: pressed ? 0.85 : 1,
+                            },
+                          ]}
+                        >
+                          {active ? (
+                            <DarkLeatherSurface theme={theme} radius={13} />
+                          ) : (
+                            <LightLeatherSurface theme={theme} radius={13} />
+                          )}
+                          <Text
+                            style={[
+                              styles.monthPillLabel,
+                              {
+                                color: active ? "rgba(255,255,255,0.78)" : theme.muted,
+                              },
+                            ]}
+                          >
+                            {formatMonthKeyLabel(m.monthKey, "short")}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.monthPillAmt,
+                              {
+                                color: active ? "#ffffff" : theme.ink,
+                              },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {hidden ? "••" : money(m.total, true)}
+                          </Text>
+                          {m.paid ? (
+                            <Icon
+                              name="check"
+                              size={11}
+                              color={active ? "#6ee7b7" : "#10b981"}
+                            />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  {/* Selected month breakdown */}
+                  <View
+                    style={[
+                      styles.itemCard,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.24),
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={18} />
+                    <View style={styles.monthBreakHeader}>
+                      <View>
+                        <Text style={[styles.monthBreakTitle, { color: theme.ink }]}>
+                          {formatMonthKeyLabel(activeMonth.monthKey, "long")}
+                        </Text>
+                        <Text style={[styles.itemStatus, { color: activeMonth.paid ? "#10b981" : theme.muted }]}>
+                          {activeMonth.paid ? "Paid for this month" : `Due day ${account.dueDay}`}
+                        </Text>
+                      </View>
+                      <Text style={[styles.monthBreakTotal, { color: activeMonth.paid ? theme.muted : theme.ink }]}>
+                        {hidden ? "₱••••" : money(activeMonth.total)}
+                      </Text>
+                    </View>
+
+                    {activeMonth.baseAmount > 0 ? (
+                      <View style={[styles.breakdownRow, { borderTopColor: hexToRgba(theme.leather.accent, 0.12) }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.breakdownName, { color: theme.ink }]}>
+                            Existing monthly balance
+                          </Text>
+                          <Text style={[styles.breakdownMeta, { color: theme.muted }]}>
+                            Base bill
+                          </Text>
+                        </View>
+                        <Text style={[styles.breakdownAmt, { color: theme.ink }]}>
+                          {hidden ? "••••" : money(activeMonth.baseAmount)}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {activeMonth.items.map(({ purchase, installmentIndex }) => (
+                      <Pressable
+                        key={purchase.id}
+                        onPress={() => openEditPurchase(account, purchase, mode.monthKey)}
+                        style={[styles.breakdownRow, { borderTopColor: hexToRgba(theme.leather.accent, 0.12) }]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.breakdownName, { color: theme.ink }]} numberOfLines={1}>
+                            {purchase.title}
+                          </Text>
+                          <Text style={[styles.breakdownMeta, { color: theme.muted }]}>
+                            {`${installmentIndex}/${purchase.months} mo${purchase.purchaseDate ? ` · Bought ${purchase.purchaseDate}` : ""}`}
+                          </Text>
+                        </View>
+                        <Text style={[styles.breakdownAmt, { color: theme.ink }]}>
+                          {hidden ? "••••" : money(purchase.monthlyAmount)}
+                        </Text>
+                      </Pressable>
+                    ))}
+
+                    {activeMonth.total === 0 ? (
+                      <Text style={[styles.emptyMonthNote, { color: theme.muted }]}>
+                        No payments scheduled for this month.
+                      </Text>
+                    ) : (
+                      <View style={styles.itemActions}>
+                        {activeMonth.paid ? (
+                          <Pressable
+                            onPress={() => onTogglePaid(account.id, activeMonth.monthKey)}
+                            style={[
+                              styles.actionChip,
+                              { backgroundColor: hexToRgba("#10b981", 0.16) },
+                            ]}
+                          >
+                            <Icon name="check" size={12.5} color="#10b981" />
+                            <Text style={[styles.actionChipText, { color: "#10b981" }]}>
+                              Paid · Undo
+                            </Text>
+                          </Pressable>
+                        ) : visibleWallets.length > 0 ? (
+                          <Pressable
+                            onPress={() => openPay(account, activeMonth.monthKey)}
+                            style={[
+                              styles.payChip,
+                              {
+                                overflow: "hidden",
+                                backgroundColor: theme.leather.colors[1],
+                              },
+                            ]}
+                          >
+                            <DarkLeatherSurface theme={theme} radius={10} />
+                            <Icon name="check" size={12.5} color="#ffffff" />
+                            <Text style={styles.payChipText}>
+                              {`Pay ${hidden ? "••••" : money(activeMonth.total)}`}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    )}
+                  </View>
+
+                  {/* All purchases */}
+                  {allPurchases.length > 0 ? (
+                    <View style={{ gap: 6 }}>
+                      <Text style={[styles.fieldLabel, { color: theme.muted, marginLeft: 4 }]}>
+                        ALL PURCHASES ({allPurchases.length})
+                      </Text>
+                      {allPurchases.map((p) => (
+                        <Pressable
+                          key={p.id}
+                          onPress={() => openEditPurchase(account, p, mode.monthKey)}
+                          style={({ pressed }) => [
+                            styles.purchaseListRow,
+                            {
+                              overflow: "hidden",
+                              backgroundColor: theme.card,
+                              borderColor: hexToRgba(theme.leather.accent, 0.2),
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <LightLeatherSurface theme={theme} radius={14} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.breakdownName, { color: theme.ink }]} numberOfLines={1}>
+                              {p.title}
+                            </Text>
+                            <Text style={[styles.breakdownMeta, { color: theme.muted }]}>
+                              {`${formatMonthKeyLabel(p.startMonth)} · ${p.months} mo${p.months > 1 ? "s" : ""}${p.purchaseDate ? ` · ${p.purchaseDate}` : ""}`}
+                            </Text>
+                          </View>
+                          <Text style={[styles.breakdownAmt, { color: theme.ink }]}>
+                            {`${hidden ? "••••" : money(p.monthlyAmount)}/mo`}
+                          </Text>
+                          <Icon name="chevron" size={14} color={theme.muted} />
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
+                </ScrollView>
+
+                <View style={styles.footer}>
+                  <ScalePressable
+                    onPress={() => openAddPurchase(account, mode.monthKey)}
+                    scaleTo={0.965}
+                    style={[
+                      styles.footerBtn,
+                      {
+                        overflow: "hidden",
+                        flexDirection: "row",
+                        gap: 7,
+                        backgroundColor: theme.leather.colors[1],
+                        borderColor: theme.leather.edge,
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <DarkLeatherSurface theme={theme} radius={16} />
+                    <Icon name="plus" size={15} color="#ffffff" />
+                    <Text style={styles.saveBtnText}>Add purchase</Text>
+                  </ScalePressable>
+                </View>
+              </>
+            );
+          })() : mode.type === "purchase" ? (() => {
+            const account = accounts.find((a) => a.id === mode.accountId);
+            if (!account) return null;
+            const parsedMonthly = Math.max(0, Number(pAmountText.replace(/,/g, "")) || 0);
+            const totalPlan = Number((parsedMonthly * pMonths).toFixed(2));
+            const endMonthKey = shiftMonthKey(pStartMonth, Math.max(0, pMonths - 1));
+            return (
+              <>
+                <View style={styles.header}>
+                  <ScalePressable
+                    onPress={() =>
+                      setMode({
+                        type: "detail",
+                        accountId: account.id,
+                        monthKey: mode.returnMonthKey,
+                      })
+                    }
+                    scaleTo={0.92}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to account"
+                    style={[
+                      styles.backBtn,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.leather.edge,
+                        borderColor: theme.leather.edge,
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <DarkLeatherSurface theme={theme} radius={20} />
+                    <Icon name="back" size={18} color="#ffffff" />
+                  </ScalePressable>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.title, { color: theme.ink }]}>
+                      {mode.editingId ? "Edit purchase" : "Add purchase"}
+                    </Text>
+                    <Text style={[styles.subtitle, { color: theme.muted }]}>
+                      {`Adds to ${account.name} monthly bill`}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  style={styles.scroll}
+                  contentContainerStyle={{ gap: 12, paddingBottom: 8 }}
+                >
+                  <View style={{ gap: 6 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                      Item / order name
+                    </Text>
+                    <TextInput
+                      value={pTitle}
+                      onChangeText={setPTitle}
+                      placeholder="e.g. Running shoes"
+                      placeholderTextColor={theme.muted}
+                      style={[
+                        styles.purchaseInput,
+                        {
+                          color: theme.ink,
+                          backgroundColor: theme.card,
+                          borderColor: hexToRgba(theme.leather.accent, 0.24),
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                      Monthly amount (₱)
+                    </Text>
+                    <TextInput
+                      value={pAmountText}
+                      onChangeText={setPAmountText}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                      placeholderTextColor={theme.muted}
+                      style={[
+                        styles.purchaseInput,
+                        {
+                          color: theme.ink,
+                          backgroundColor: theme.card,
+                          borderColor: hexToRgba(theme.leather.accent, 0.24),
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                      Start month
+                    </Text>
+                    <View
+                      style={[
+                        styles.monthStepper,
+                        {
+                          backgroundColor: theme.card,
+                          borderColor: hexToRgba(theme.leather.accent, 0.24),
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => setPStartMonth((m) => shiftMonthKey(m, -1))}
+                        style={styles.monthStepBtn}
+                      >
+                        <Icon name="back" size={16} color={theme.leather.accent} />
+                      </Pressable>
+                      <Text style={[styles.monthStepText, { color: theme.ink }]}>
+                        {formatMonthKeyLabel(pStartMonth, "long")}
+                      </Text>
+                      <Pressable
+                        onPress={() => setPStartMonth((m) => shiftMonthKey(m, 1))}
+                        style={styles.monthStepBtn}
+                      >
+                        <Icon name="chevron" size={16} color={theme.leather.accent} />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.muted }]}>
+                      Duration
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {[1, 2, 3, 6, 12].map((m) => {
+                        const active = pMonths === m;
+                        return (
+                          <Pressable
+                            key={m}
+                            onPress={() => setPMonths(m)}
+                            style={[
+                              styles.durationChip,
+                              {
+                                overflow: "hidden",
+                                backgroundColor: active
+                                  ? theme.leather.colors[1]
+                                  : theme.card,
+                                borderColor: active
+                                  ? theme.leather.edge
+                                  : hexToRgba(theme.leather.accent, 0.24),
+                              },
+                            ]}
+                          >
+                            {active ? (
+                              <DarkLeatherSurface theme={theme} radius={12} />
+                            ) : (
+                              <LightLeatherSurface theme={theme} radius={12} />
+                            )}
+                            <Text
+                              style={[
+                                styles.durationChipText,
+                                { color: active ? "#ffffff" : theme.ink },
+                              ]}
+                            >
+                              {m === 1 ? "1 mo" : `${m} mos`}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={[styles.fieldLabel, { color: theme.muted, marginBottom: 0 }]}>
+                        Purchase date (YYYY-MM-DD)
+                      </Text>
+                      <Pressable onPress={() => setPDate(todayIsoDate())} hitSlop={8}>
+                        <Text style={[styles.todayResetText, { color: theme.leather.accent }]}>
+                          Today
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <TextInput
+                      value={pDate}
+                      onChangeText={setPDate}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={theme.muted}
+                      style={[
+                        styles.purchaseInput,
+                        {
+                          color: theme.ink,
+                          backgroundColor: theme.card,
+                          borderColor: hexToRgba(theme.leather.accent, 0.24),
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  {parsedMonthly > 0 ? (
+                    <View
+                      style={[
+                        styles.planSummaryBox,
+                        {
+                          backgroundColor: hexToRgba(
+                            theme.leather.accent,
+                            theme.dark ? 0.16 : 0.08
+                          ),
+                          borderColor: hexToRgba(theme.leather.accent, 0.22),
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.planSummaryText, { color: theme.ink }]}>
+                        {`${money(parsedMonthly)}/mo × ${pMonths} mo${pMonths > 1 ? "s" : ""} = ${money(totalPlan)} total`}
+                      </Text>
+                      <Text style={[styles.breakdownMeta, { color: theme.muted }]}>
+                        {pMonths === 1
+                          ? `Billed in ${formatMonthKeyLabel(pStartMonth, "long")}`
+                          : `${formatMonthKeyLabel(pStartMonth, "long")} – ${formatMonthKeyLabel(endMonthKey, "long")}`}
+                      </Text>
+                    </View>
+                  ) : null}
+                </ScrollView>
+
+                <View style={styles.footer}>
+                  {mode.editingId ? (
+                    <ScalePressable
+                      onPress={handleDeletePurchase}
+                      scaleTo={0.94}
+                      style={[
+                        styles.deleteBtn,
+                        {
+                          backgroundColor: hexToRgba("#9e3c42", 0.14),
+                          borderColor: hexToRgba("#9e3c42", 0.3),
+                        },
+                      ]}
+                    >
+                      <Icon name="trash" size={18} color={theme.dark ? "#f28b88" : "#9e3c42"} />
+                    </ScalePressable>
+                  ) : null}
+                  <ScalePressable
+                    onPress={() =>
+                      setMode({
+                        type: "detail",
+                        accountId: account.id,
+                        monthKey: mode.returnMonthKey,
+                      })
+                    }
+                    scaleTo={0.965}
+                    style={[
+                      styles.footerBtn,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.card,
+                        borderColor: hexToRgba(theme.leather.accent, 0.26),
+                      },
+                    ]}
+                  >
+                    <LightLeatherSurface theme={theme} radius={16} />
+                    <Text style={[styles.closeBtnText, { color: theme.ink }]}>
+                      Cancel
+                    </Text>
+                  </ScalePressable>
+                  <ScalePressable
+                    onPress={handleSavePurchase}
+                    disabled={parsedMonthly <= 0}
+                    scaleTo={0.965}
+                    style={[
+                      styles.footerBtn,
+                      {
+                        overflow: "hidden",
+                        backgroundColor: theme.leather.colors[1],
+                        borderColor: theme.leather.edge,
+                        opacity: parsedMonthly <= 0 ? 0.5 : 1,
+                      },
+                      cardShadow(theme.dark),
+                    ]}
+                  >
+                    <DarkLeatherSurface theme={theme} radius={16} />
+                    <Text style={styles.saveBtnText}>Save</Text>
+                  </ScalePressable>
+                </View>
+              </>
+            );
+          })() : mode.type === "edit" ? (
             <>
               <View style={styles.header}>
                 <ScalePressable
@@ -1006,8 +1723,8 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                     Pay {mode.item.name}
                   </Text>
                   <Text style={[styles.subtitle, { color: theme.muted }]}>
-                    Amount: {hidden ? "₱••••" : money(mode.item.dueAmount)} ·{" "}
-                    {currentMonthKey()}
+                    Amount: {hidden ? "₱••••" : money(getPayLaterEffectiveDueAmount(mode.item, mode.monthKey))} ·{" "}
+                    {formatMonthKeyLabel(mode.monthKey, "long")}
                   </Text>
                 </View>
               </View>
@@ -1530,5 +2247,155 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     marginTop: 1,
     color: "#ffffff",
+  },
+  detailEditIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monthPill: {
+    minWidth: 74,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: "center",
+    gap: 2,
+  },
+  monthPillLabel: {
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 10.5,
+    includeFontPadding: false,
+  },
+  monthPillAmt: {
+    fontFamily: "Poppins_800ExtraBold",
+    fontSize: 12.5,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  monthBreakHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  monthBreakTitle: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 15,
+    includeFontPadding: false,
+  },
+  monthBreakTotal: {
+    fontFamily: "Poppins_800ExtraBold",
+    fontSize: 18,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  breakdownRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    gap: 10,
+  },
+  breakdownName: {
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 13,
+    includeFontPadding: false,
+  },
+  breakdownMeta: {
+    fontFamily: "Poppins_500Medium",
+    fontSize: 11,
+    includeFontPadding: false,
+    marginTop: 1,
+  },
+  breakdownAmt: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 13,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
+  emptyMonthNote: {
+    fontFamily: "Poppins_500Medium",
+    fontSize: 12,
+    textAlign: "center",
+    paddingVertical: 14,
+    includeFontPadding: false,
+  },
+  purchaseListRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+  },
+  purchaseInput: {
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 0,
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 13.5,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+  },
+  monthStepper: {
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 6,
+  },
+  monthStepBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monthStepText: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 13.5,
+    includeFontPadding: false,
+  },
+  durationChip: {
+    paddingHorizontal: 13,
+    height: 36,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  durationChipText: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 12,
+    includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1,
+  },
+  todayResetText: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 11.5,
+    includeFontPadding: false,
+  },
+  planSummaryBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    gap: 2,
+  },
+  planSummaryText: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 12.5,
+    includeFontPadding: false,
   },
 });

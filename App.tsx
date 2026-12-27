@@ -60,7 +60,10 @@ import {
 } from "./src/types/homeLayout";
 import {
   currentMonthKey,
+  formatMonthKeyLabel,
   getPayLaterDueStatus,
+  getPayLaterEffectiveDueAmount,
+  isPayLaterMonthPaid,
   type PayLaterAccount,
 } from "./src/types/paylater";
 import { CustomizeHomeModal } from "./src/components/CustomizeHomeModal";
@@ -1096,17 +1099,28 @@ export default function App() {
   );
 
   const handleTogglePayLaterPaid = useCallback(
-    (id: string) => {
-      const monthKey = currentMonthKey();
-      const next = payLaterAccounts.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              paidMonth: a.paidMonth === monthKey ? undefined : monthKey,
-              updatedAt: new Date().toISOString(),
-            }
-          : a
-      );
+    (id: string, targetMonthKey?: string) => {
+      const monthKey = targetMonthKey || currentMonthKey();
+      const next = payLaterAccounts.map((a) => {
+        if (a.id !== id) return a;
+        const alreadyPaid = isPayLaterMonthPaid(a, monthKey);
+        const existingMonths = new Set(a.paidMonths ?? []);
+        if (a.paidMonth) existingMonths.add(a.paidMonth);
+        if (alreadyPaid) existingMonths.delete(monthKey);
+        else existingMonths.add(monthKey);
+        const nextPaidMonths = Array.from(existingMonths).sort();
+        const isCurrent = monthKey === currentMonthKey();
+        return {
+          ...a,
+          paidMonth: isCurrent
+            ? alreadyPaid
+              ? undefined
+              : monthKey
+            : a.paidMonth,
+          paidMonths: nextPaidMonths.length ? nextPaidMonths : undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      });
       persistPayLaterAccounts(next);
     },
     [payLaterAccounts, persistPayLaterAccounts]
@@ -1114,9 +1128,10 @@ export default function App() {
 
   const payLaterUnpaidTotal = useMemo(() => {
     const now = new Date();
+    const curKey = currentMonthKey(now);
     return payLaterAccounts.reduce((sum, item) => {
       const st = getPayLaterDueStatus(item, now);
-      return st.paid ? sum : sum + item.dueAmount;
+      return st.paid ? sum : sum + getPayLaterEffectiveDueAmount(item, curKey);
     }, 0);
   }, [payLaterAccounts]);
 
@@ -3075,39 +3090,47 @@ export default function App() {
         theme={theme}
         onSaveAccount={handleSavePayLaterAccount}
         onDeleteAccount={handleDeletePayLaterAccount}
-        onPayAccount={(item, wallet) => {
+        onPayAccount={(item, wallet, targetMonthKey) => {
           const nowIso = new Date().toISOString();
-          const monthKey = currentMonthKey();
+          const monthKey = targetMonthKey || currentMonthKey();
+          const effectiveAmount = getPayLaterEffectiveDueAmount(item, monthKey);
+          if (effectiveAmount <= 0) return;
           const nextWallets = walletsRef.current.map((w) =>
             w.id === wallet.id
-              ? { ...w, balance: w.balance - item.dueAmount, updatedAt: nowIso, synced: false }
+              ? { ...w, balance: w.balance - effectiveAmount, updatedAt: nowIso, synced: false }
               : w
           );
           walletsRef.current = nextWallets;
           setWallets(nextWallets);
           recordActivity({
-            title: `Paid ${item.name}`,
+            title:
+              monthKey === currentMonthKey()
+                ? `Paid ${item.name}`
+                : `Paid ${item.name} (${formatMonthKeyLabel(monthKey)})`,
             wallet: wallet.name,
             walletLocalId: getWalletLocalId(wallet),
-            amount: -Math.abs(item.dueAmount),
+            amount: -Math.abs(effectiveAmount),
             icon: "card",
             kind: "Bills",
             occurredAt: nowIso,
           });
           persistPayLaterAccounts(
-            payLaterAccounts.map((a) =>
-              a.id === item.id
-                ? {
-                    ...a,
-                    paidMonth: monthKey,
-                    lastPaidAt: nowIso,
-                    paidMonthsCount: a.totalMonths
-                      ? Math.min(a.totalMonths, (a.paidMonthsCount ?? 0) + 1)
-                      : a.paidMonthsCount,
-                    updatedAt: nowIso,
-                  }
-                : a
-            )
+            payLaterAccounts.map((a) => {
+              if (a.id !== item.id) return a;
+              const monthsSet = new Set(a.paidMonths ?? []);
+              if (a.paidMonth) monthsSet.add(a.paidMonth);
+              monthsSet.add(monthKey);
+              return {
+                ...a,
+                paidMonth: monthKey === currentMonthKey() ? monthKey : a.paidMonth,
+                paidMonths: Array.from(monthsSet).sort(),
+                lastPaidAt: nowIso,
+                paidMonthsCount: a.totalMonths
+                  ? Math.min(a.totalMonths, (a.paidMonthsCount ?? 0) + 1)
+                  : a.paidMonthsCount,
+                updatedAt: nowIso,
+              };
+            })
           );
           setToast(`Paid ${item.name} from ${wallet.name}`);
         }}

@@ -31,16 +31,28 @@ export const PAYLATER_PRESETS: PayLaterPreset[] = [
   { key: "custom", name: "Custom", short: "PL", accent: "#475569", ink: "#ffffff" },
 ];
 
+export type PayLaterPurchase = {
+  id: string;
+  title: string;
+  monthlyAmount: number;
+  startMonth: string; // "YYYY-MM"
+  months: number; // >= 1 (1, 2, 3, 6, 12, ...)
+  purchaseDate?: string; // "YYYY-MM-DD"
+  createdAt: string;
+};
+
 export type PayLaterAccount = {
   id: string;
   providerKey: PayLaterPresetKey;
   name: string;
-  dueAmount: number;
+  dueAmount: number; // Base / existing monthly bill (optional when using purchases)
   dueDay: number;
   totalMonths?: number;
   paidMonthsCount?: number;
   note?: string;
   paidMonth?: string;
+  paidMonths?: string[]; // List of paid "YYYY-MM" keys
+  purchases?: PayLaterPurchase[];
   lastPaidAt?: string;
   updatedAt: string;
 };
@@ -80,11 +92,143 @@ export function currentMonthKey(now = new Date()): string {
   return `${y}-${m}`;
 }
 
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  const now = new Date();
+  const baseYear = match ? Number(match[1]) : now.getFullYear();
+  const baseMonth = match ? Number(match[2]) - 1 : now.getMonth();
+  const d = new Date(baseYear, baseMonth + delta, 1);
+  return currentMonthKey(d);
+}
+
+export function compareMonthKeys(a: string, b: string): number {
+  return a.localeCompare(b);
+}
+
+export function monthKeyDiff(fromKey: string, toKey: string): number {
+  const a = /^(\d{4})-(\d{2})$/.exec(fromKey);
+  const b = /^(\d{4})-(\d{2})$/.exec(toKey);
+  if (!a || !b) return -1;
+  return (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2]));
+}
+
+export function formatMonthKeyLabel(
+  monthKey: string,
+  style: "long" | "short" = "long"
+): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  return d.toLocaleDateString(
+    "en-US",
+    style === "short" ? { month: "short" } : { month: "short", year: "numeric" }
+  );
+}
+
+export function isPayLaterMonthPaid(
+  item: PayLaterAccount,
+  monthKey: string
+): boolean {
+  if (item.paidMonths?.includes(monthKey)) return true;
+  return item.paidMonth === monthKey;
+}
+
 export function isPayLaterPaidForMonth(
   item: PayLaterAccount,
   now = new Date()
 ): boolean {
-  return item.paidMonth === currentMonthKey(now);
+  return isPayLaterMonthPaid(item, currentMonthKey(now));
+}
+
+export type PayLaterMonthLineItem = {
+  purchase: PayLaterPurchase;
+  installmentIndex: number; // 1-indexed
+};
+
+export type PayLaterMonthBreakdown = {
+  monthKey: string;
+  baseAmount: number;
+  items: PayLaterMonthLineItem[];
+  total: number;
+  paid: boolean;
+};
+
+export function getPayLaterMonthBreakdown(
+  account: PayLaterAccount,
+  monthKey: string
+): PayLaterMonthBreakdown {
+  const baseAmount = Math.max(0, Number(account.dueAmount) || 0);
+  const items: PayLaterMonthLineItem[] = [];
+  let purchasesSum = 0;
+
+  for (const purchase of account.purchases ?? []) {
+    const offset = monthKeyDiff(purchase.startMonth, monthKey);
+    if (offset >= 0 && offset < purchase.months) {
+      items.push({
+        purchase,
+        installmentIndex: offset + 1,
+      });
+      purchasesSum += Number(purchase.monthlyAmount) || 0;
+    }
+  }
+
+  return {
+    monthKey,
+    baseAmount,
+    items,
+    total: Number((baseAmount + purchasesSum).toFixed(2)),
+    paid: isPayLaterMonthPaid(account, monthKey),
+  };
+}
+
+export function getPayLaterEffectiveDueAmount(
+  account: PayLaterAccount,
+  monthKey = currentMonthKey()
+): number {
+  return getPayLaterMonthBreakdown(account, monthKey).total;
+}
+
+export function getPayLaterUpcomingMonths(
+  account: PayLaterAccount,
+  fromMonthKey = currentMonthKey(),
+  count = 6
+): PayLaterMonthBreakdown[] {
+  const out: PayLaterMonthBreakdown[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(getPayLaterMonthBreakdown(account, shiftMonthKey(fromMonthKey, i)));
+  }
+  return out;
+}
+
+export function normalizePayLaterPurchases(raw: unknown): PayLaterPurchase[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PayLaterPurchase[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    if (typeof e.id !== "string" || typeof e.title !== "string") continue;
+    const monthly = Number(e.monthlyAmount);
+    const months = Math.round(Number(e.months));
+    const startMonth =
+      typeof e.startMonth === "string" && /^\d{4}-\d{2}$/.test(e.startMonth)
+        ? e.startMonth
+        : currentMonthKey();
+    if (!Number.isFinite(monthly) || monthly <= 0) continue;
+    out.push({
+      id: e.id,
+      title: e.title.trim() || "Purchase",
+      monthlyAmount: Number(monthly.toFixed(2)),
+      startMonth,
+      months: Number.isFinite(months) && months >= 1 ? Math.min(60, months) : 1,
+      purchaseDate:
+        typeof e.purchaseDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.purchaseDate)
+          ? e.purchaseDate
+          : undefined,
+      createdAt:
+        typeof e.createdAt === "string" ? e.createdAt : new Date().toISOString(),
+    });
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function getPayLaterDueStatus(
@@ -181,6 +325,11 @@ export function normalizePayLaterAccounts(raw: unknown): PayLaterAccount[] {
         : validTotalM
           ? 0
           : undefined;
+    const paidMonths = Array.isArray(e.paidMonths)
+      ? e.paidMonths.filter(
+          (m): m is string => typeof m === "string" && /^\d{4}-\d{2}$/.test(m)
+        )
+      : undefined;
     out.push({
       id: e.id,
       providerKey: PAYLATER_PRESETS.some((p) => p.key === key) ? key : "custom",
@@ -191,6 +340,8 @@ export function normalizePayLaterAccounts(raw: unknown): PayLaterAccount[] {
       paidMonthsCount: validPaidM,
       note: typeof e.note === "string" && e.note.trim() ? e.note.trim() : undefined,
       paidMonth: typeof e.paidMonth === "string" ? e.paidMonth : undefined,
+      paidMonths: paidMonths?.length ? paidMonths : undefined,
+      purchases: normalizePayLaterPurchases(e.purchases),
       lastPaidAt: typeof e.lastPaidAt === "string" ? e.lastPaidAt : undefined,
       updatedAt:
         typeof e.updatedAt === "string" ? e.updatedAt : new Date().toISOString(),
