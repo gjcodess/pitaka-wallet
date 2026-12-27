@@ -1114,6 +1114,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                       styles.planHeroCard,
                       {
                         overflow: "hidden",
+                        backgroundColor: theme.leather.colors[1],
                         borderColor: theme.leather.edge,
                       },
                       cardShadow(theme.dark),
