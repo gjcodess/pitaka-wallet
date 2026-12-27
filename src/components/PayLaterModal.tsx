@@ -32,6 +32,7 @@ import {
 import { isDiscreetHiddenWallet, money, type Wallet } from "../types/wallet";
 import { ScalePressable } from "../lib/motion";
 import { Icon } from "./Icon";
+import { DateTimePickerField } from "./DateTimePicker";
 import {
   cardShadow,
   DarkLeatherSurface,
@@ -51,6 +52,17 @@ type EditorMode =
 
 function todayIsoDate(): string {
   const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function isoDateToDate(iso: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return new Date();
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+function dateToIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
@@ -1273,52 +1285,13 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                     </View>
                   </View>
 
-                  {/* Purchase Date */}
-                  <View
-                    style={[
-                      styles.stitchedFieldBox,
-                      {
-                        overflow: "hidden",
-                        backgroundColor: theme.card,
-                        borderColor: hexToRgba(theme.leather.accent, 0.24),
-                      },
-                    ]}
-                  >
-                    <LightLeatherSurface theme={theme} radius={16} />
-                    <View style={styles.dateFieldHeader}>
-                      <Text style={[styles.stitchedFieldLabel, { color: theme.muted, marginBottom: 0 }]}>
-                        Purchase date
-                      </Text>
-                      <Pressable
-                        onPress={() => setPDate(todayIsoDate())}
-                        hitSlop={6}
-                        style={[
-                          styles.todayPillBtn,
-                          {
-                            backgroundColor: hexToRgba(
-                              theme.leather.accent,
-                              theme.dark ? 0.2 : 0.1
-                            ),
-                            borderColor: hexToRgba(theme.leather.accent, 0.22),
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.todayResetText, { color: theme.leather.accent }]}>
-                          Today
-                        </Text>
-                      </Pressable>
-                    </View>
-                    <View style={styles.stitchedInputRow}>
-                      <Icon name="calendar" size={15} color={theme.leather.accent} />
-                      <TextInput
-                        value={pDate}
-                        onChangeText={setPDate}
-                        placeholder="YYYY-MM-DD"
-                        placeholderTextColor={hexToRgba(theme.muted, 0.72)}
-                        style={[styles.stitchedFieldInput, { color: theme.ink }]}
-                      />
-                    </View>
-                  </View>
+                  {/* Purchase Date (Calendar Picker) */}
+                  <DateTimePickerField
+                    label="Purchase date"
+                    value={isoDateToDate(pDate)}
+                    onChange={(nextDate) => setPDate(dateToIsoDate(nextDate))}
+                    theme={theme}
+                  />
                 </ScrollView>
 
                 <View style={styles.footer}>

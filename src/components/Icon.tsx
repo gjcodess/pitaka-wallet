@@ -385,6 +385,13 @@ export function Icon({
             <Path d="M18.5 15l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7Z" />
           </>
         );
+      case "calendar":
+        return (
+          <>
+            <Rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+            <Path d="M8 3.5v3M16 3.5v3M3.5 9.5h17" />
+          </>
+        );
       case "clock":
         return (
           <>
