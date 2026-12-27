@@ -199,16 +199,8 @@ function ScheduleRow({
     expenseCategories,
     incomeCategories
   );
-  const toneColor = income
-    ? theme.dark
-      ? "#6ee7b7"
-      : "#059669"
-    : theme.dark
-      ? "#fda4af"
-      : "#b91c1c";
   const dueText =
     item.daysAway > 30 ? displayDueDate(item.dueDate) : dueLabel(item.daysAway);
-  const badge = getDueBadgeStyle(item.daysAway, income, theme);
 
   return (
     <ScalePressable
@@ -222,18 +214,14 @@ function ScheduleRow({
         style={[
           styles.icon,
           {
-            backgroundColor: hexToRgba(
-              income ? "#059669" : theme.leather.accent,
-              theme.dark ? 0.22 : 0.1
-            ),
-            borderColor: hexToRgba(
-              income ? "#059669" : theme.leather.accent,
-              0.2
-            ),
+            width: 28,
+            height: 28,
+            backgroundColor: "transparent",
+            borderWidth: 0,
           },
         ]}
       >
-        <Icon name={iconName} size={16} color={toneColor} />
+        <Icon name={iconName} size={18} color={theme.leather.accent} />
       </View>
 
       <View style={styles.rowMain}>
@@ -250,12 +238,15 @@ function ScheduleRow({
             style={[
               styles.duePill,
               {
-                backgroundColor: badge.bg,
-                borderColor: badge.border,
+                backgroundColor: hexToRgba(
+                  theme.leather.accent,
+                  theme.dark ? 0.16 : 0.08
+                ),
+                borderColor: hexToRgba(theme.leather.accent, 0.18),
               },
             ]}
           >
-            <Text style={[styles.duePillText, { color: badge.color }]} numberOfLines={1}>
+            <Text style={[styles.duePillText, { color: theme.muted }]} numberOfLines={1}>
               {dueText}
             </Text>
           </View>
