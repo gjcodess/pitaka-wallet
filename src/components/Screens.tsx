@@ -1886,10 +1886,31 @@ export const ActivityScreen = React.memo(function ActivityScreen({
   const [selectedWalletFilter, setSelectedWalletFilter] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>("All");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "highest" | "lowest">("newest");
+  const [filterHasItems, setFilterHasItems] = useState(false);
+  const [filterHasPhoto, setFilterHasPhoto] = useState(false);
   const [selectedBucketIdx, setSelectedBucketIdx] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const barProgress = useRef(new Animated.Value(0)).current;
   const activeCategory = categoryFilter?.category ?? selectedCategory;
+
+  const activeFilterCount =
+    (selectedWalletFilter !== null ? 1 : 0) +
+    (activeCategory ? 1 : 0) +
+    (filterHasItems ? 1 : 0) +
+    (filterHasPhoto ? 1 : 0) +
+    (sortBy !== "newest" ? 1 : 0);
+
+  const handleClearAllFilters = useCallback(() => {
+    setSelectedWalletFilter(null);
+    setSelectedCategory(null);
+    onClearCategory?.();
+    setFilterHasItems(false);
+    setFilterHasPhoto(false);
+    setSortBy("newest");
+    setTypeFilter("All");
+    setPage(1);
+  }, [onClearCategory]);
 
   const selectedYear = selectedMonth.getFullYear();
   const selectedMonthIdx = selectedMonth.getMonth();
@@ -1930,9 +1951,19 @@ export const ActivityScreen = React.memo(function ActivityScreen({
     [wallets]
   );
 
+  const monthCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of monthActivities) {
+      if (isTransferActivity(item) || isAdjustmentActivity(item)) continue;
+      if (item.kind?.trim()) set.add(item.kind.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [monthActivities]);
+
   const filteredActivities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return monthActivities.filter((item) => {
+    const ref = monthSpending.referenceDate;
+    const filtered = monthActivities.filter((item) => {
       if (typeFilter === "Expenses" && !isExpenseActivity(item)) return false;
       if (typeFilter === "Income" && !isIncomeActivity(item)) return false;
       if (typeFilter === "Transfers" && !isTransferActivity(item)) return false;
@@ -1957,6 +1988,9 @@ export const ActivityScreen = React.memo(function ActivityScreen({
         }
       }
 
+      if (filterHasItems && !(item.items && item.items.length > 0)) return false;
+      if (filterHasPhoto && !(item.attachments && item.attachments.length > 0)) return false;
+
       if (q) {
         const displayWallet = getDisplayActivityWallet(item, wallets).label;
         const itemNames = item.items?.map((it) => it.name).join(" ") ?? "";
@@ -1966,12 +2000,31 @@ export const ActivityScreen = React.memo(function ActivityScreen({
       }
       return true;
     });
+
+    if (sortBy === "newest") {
+      return [...filtered].sort(
+        (a, b) => getActivityDate(b, ref).getTime() - getActivityDate(a, ref).getTime()
+      );
+    }
+    if (sortBy === "oldest") {
+      return [...filtered].sort(
+        (a, b) => getActivityDate(a, ref).getTime() - getActivityDate(b, ref).getTime()
+      );
+    }
+    if (sortBy === "highest") {
+      return [...filtered].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    }
+    return [...filtered].sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount));
   }, [
     monthActivities,
+    monthSpending.referenceDate,
     wallets,
     typeFilter,
     activeCategory,
     selectedWalletFilter,
+    filterHasItems,
+    filterHasPhoto,
+    sortBy,
     searchQuery,
   ]);
 
@@ -2950,17 +3003,17 @@ export const ActivityScreen = React.memo(function ActivityScreen({
               <Pressable
                 onPress={onToggleFilters}
                 accessibilityRole="button"
-                accessibilityLabel="Wallet filters and export"
+                accessibilityLabel="Activity filters and export"
                 style={({ pressed }) => [
                   styles.activityFilterBtn,
                   {
-                    overflow: "hidden",
+                    overflow: "visible",
                     backgroundColor:
-                      showFilters || selectedWalletFilter !== null
+                      showFilters || activeFilterCount > 0
                         ? theme.leather.colors[1]
                         : theme.card,
                     borderColor:
-                      showFilters || selectedWalletFilter !== null
+                      showFilters || activeFilterCount > 0
                         ? theme.leather.edge
                         : hexToRgba(theme.leather.accent, 0.24),
                     transform: [{ scale: pressed ? 0.95 : 1 }],
@@ -2968,20 +3021,37 @@ export const ActivityScreen = React.memo(function ActivityScreen({
                   cardShadow(theme.dark),
                 ]}
               >
-                {showFilters || selectedWalletFilter !== null ? (
-                  <DarkLeatherSurface theme={theme} radius={16} />
-                ) : (
-                  <LightLeatherSurface theme={theme} radius={16} />
-                )}
+                <View style={[StyleSheet.absoluteFill, { borderRadius: 16, overflow: "hidden" }]}>
+                  {showFilters || activeFilterCount > 0 ? (
+                    <DarkLeatherSurface theme={theme} radius={16} />
+                  ) : (
+                    <LightLeatherSurface theme={theme} radius={16} />
+                  )}
+                </View>
                 <Icon
-                  name="more"
-                  size={18}
+                  name="settings"
+                  size={17}
                   color={
-                    showFilters || selectedWalletFilter !== null
+                    showFilters || activeFilterCount > 0
                       ? "#ffffff"
                       : theme.leather.accent
                   }
                 />
+                {activeFilterCount > 0 ? (
+                  <View
+                    style={[
+                      styles.filterCountBadge,
+                      {
+                        backgroundColor: theme.leather.accent,
+                        borderColor: theme.page,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.filterCountBadgeText}>
+                      {activeFilterCount}
+                    </Text>
+                  </View>
+                ) : null}
               </Pressable>
             ) : null}
           </View>
@@ -3003,115 +3073,379 @@ export const ActivityScreen = React.memo(function ActivityScreen({
               <DarkLeatherSurface theme={theme} radius={18} />
               <View style={styles.activityFilterHeader}>
                 <Text style={[styles.activityFilterTitle, { color: theme.heroMuted }]}>
-                  WALLETS & EXPORT
+                  FILTERS & EXPORT
                 </Text>
-                <Pressable
-                  onPress={handleExportCsv}
-                  style={({ pressed }) => [
-                    styles.exportCsvPill,
-                    {
-                      overflow: "hidden",
-                      backgroundColor: theme.card,
-                      borderWidth: 1,
-                      borderColor: hexToRgba(theme.leather.accent, 0.28),
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <LightLeatherSurface theme={theme} radius={12} />
-                  <Icon name="arrow-out" size={12} color={theme.leather.accent} />
-                  <Text style={[styles.exportCsvText, { color: theme.ink }]}>
-                    Export CSV ({filteredActivities.length})
-                  </Text>
-                </Pressable>
-              </View>
-
-              {visibleWalletChips.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filterChipRow}
-                >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {activeFilterCount > 0 ? (
+                    <Pressable
+                      onPress={handleClearAllFilters}
+                      hitSlop={6}
+                      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+                    >
+                      <Text style={[styles.filterResetLink, { color: "#fda4af" }]}>
+                        Reset
+                      </Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
-                    onPress={() => {
-                      setSelectedWalletFilter(null);
-                      setPage(1);
-                    }}
-                    style={[
-                      styles.filterChip,
+                    onPress={handleExportCsv}
+                    style={({ pressed }) => [
+                      styles.exportCsvPill,
                       {
                         overflow: "hidden",
-                        backgroundColor:
-                          selectedWalletFilter === null
-                            ? theme.card
-                            : "rgba(255, 255, 255, 0.1)",
-                        borderColor:
-                          selectedWalletFilter === null
-                            ? hexToRgba(theme.leather.accent, 0.28)
-                            : "rgba(255, 255, 255, 0.18)",
+                        backgroundColor: theme.card,
+                        borderWidth: 1,
+                        borderColor: hexToRgba(theme.leather.accent, 0.28),
+                        opacity: pressed ? 0.85 : 1,
                       },
                     ]}
                   >
-                    {selectedWalletFilter === null ? (
-                      <LightLeatherSurface theme={theme} radius={12} />
-                    ) : null}
-                    <Text
+                    <LightLeatherSurface theme={theme} radius={12} />
+                    <Icon name="arrow-out" size={12} color={theme.leather.accent} />
+                    <Text style={[styles.exportCsvText, { color: theme.ink }]}>
+                      Export CSV ({filteredActivities.length})
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Sort by */}
+              <Text style={[styles.filterGroupLabel, { color: "rgba(255,255,255,0.62)" }]}>
+                Sort by
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[styles.filterChipRow, { marginBottom: 10 }]}
+              >
+                {(
+                  [
+                    { key: "newest", label: "Newest" },
+                    { key: "oldest", label: "Oldest" },
+                    { key: "highest", label: "Highest" },
+                    { key: "lowest", label: "Lowest" },
+                  ] as const
+                ).map((opt) => {
+                  const active = sortBy === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => {
+                        setSortBy(opt.key);
+                        setPage(1);
+                      }}
                       style={[
-                        styles.filterChipText,
+                        styles.filterChip,
                         {
-                          color:
-                            selectedWalletFilter === null
-                              ? theme.ink
-                              : "rgba(255, 255, 255, 0.88)",
+                          overflow: "hidden",
+                          backgroundColor: active
+                            ? theme.card
+                            : "rgba(255, 255, 255, 0.1)",
+                          borderColor: active
+                            ? hexToRgba(theme.leather.accent, 0.28)
+                            : "rgba(255, 255, 255, 0.18)",
                         },
                       ]}
                     >
-                      All wallets
-                    </Text>
-                  </Pressable>
-                  {visibleWalletChips.map((w) => {
-                    const wKey = w.localId || `wallet-${w.id}`;
-                    const active = selectedWalletFilter === wKey;
-                    return (
-                      <Pressable
-                        key={w.id}
-                        onPress={() => {
-                          setSelectedWalletFilter(active ? null : wKey);
-                          setPage(1);
-                        }}
+                      {active ? (
+                        <LightLeatherSurface theme={theme} radius={12} />
+                      ) : null}
+                      <Text
                         style={[
-                          styles.filterChip,
+                          styles.filterChipText,
                           {
-                            overflow: "hidden",
-                            backgroundColor: active
-                              ? theme.card
-                              : "rgba(255, 255, 255, 0.1)",
-                            borderColor: active
-                              ? hexToRgba(theme.leather.accent, 0.28)
-                              : "rgba(255, 255, 255, 0.18)",
+                            color: active
+                              ? theme.ink
+                              : "rgba(255, 255, 255, 0.88)",
                           },
                         ]}
                       >
-                        {active ? (
-                          <LightLeatherSurface theme={theme} radius={12} />
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.filterChipText,
-                            {
-                              color: active
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Wallets */}
+              {visibleWalletChips.length > 0 ? (
+                <>
+                  <Text style={[styles.filterGroupLabel, { color: "rgba(255,255,255,0.62)" }]}>
+                    Wallet
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={[styles.filterChipRow, { marginBottom: 10 }]}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        setSelectedWalletFilter(null);
+                        setPage(1);
+                      }}
+                      style={[
+                        styles.filterChip,
+                        {
+                          overflow: "hidden",
+                          backgroundColor:
+                            selectedWalletFilter === null
+                              ? theme.card
+                              : "rgba(255, 255, 255, 0.1)",
+                          borderColor:
+                            selectedWalletFilter === null
+                              ? hexToRgba(theme.leather.accent, 0.28)
+                              : "rgba(255, 255, 255, 0.18)",
+                        },
+                      ]}
+                    >
+                      {selectedWalletFilter === null ? (
+                        <LightLeatherSurface theme={theme} radius={12} />
+                      ) : null}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          {
+                            color:
+                              selectedWalletFilter === null
                                 ? theme.ink
                                 : "rgba(255, 255, 255, 0.88)",
+                          },
+                        ]}
+                      >
+                        All wallets
+                      </Text>
+                    </Pressable>
+                    {visibleWalletChips.map((w) => {
+                      const wKey = w.localId || `wallet-${w.id}`;
+                      const active = selectedWalletFilter === wKey;
+                      return (
+                        <Pressable
+                          key={w.id}
+                          onPress={() => {
+                            setSelectedWalletFilter(active ? null : wKey);
+                            setPage(1);
+                          }}
+                          style={[
+                            styles.filterChip,
+                            {
+                              overflow: "hidden",
+                              backgroundColor: active
+                                ? theme.card
+                                : "rgba(255, 255, 255, 0.1)",
+                              borderColor: active
+                                ? hexToRgba(theme.leather.accent, 0.28)
+                                : "rgba(255, 255, 255, 0.18)",
                             },
                           ]}
                         >
-                          {w.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                          {active ? (
+                            <LightLeatherSurface theme={theme} radius={12} />
+                          ) : null}
+                          <Text
+                            style={[
+                              styles.filterChipText,
+                              {
+                                color: active
+                                  ? theme.ink
+                                  : "rgba(255, 255, 255, 0.88)",
+                              },
+                            ]}
+                          >
+                            {w.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </>
               ) : null}
+
+              {/* Categories */}
+              {monthCategories.length > 0 ? (
+                <>
+                  <Text style={[styles.filterGroupLabel, { color: "rgba(255,255,255,0.62)" }]}>
+                    Category
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={[styles.filterChipRow, { marginBottom: 10 }]}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        setSelectedCategory(null);
+                        onClearCategory?.();
+                        setPage(1);
+                      }}
+                      style={[
+                        styles.filterChip,
+                        {
+                          overflow: "hidden",
+                          backgroundColor: !activeCategory
+                            ? theme.card
+                            : "rgba(255, 255, 255, 0.1)",
+                          borderColor: !activeCategory
+                            ? hexToRgba(theme.leather.accent, 0.28)
+                            : "rgba(255, 255, 255, 0.18)",
+                        },
+                      ]}
+                    >
+                      {!activeCategory ? (
+                        <LightLeatherSurface theme={theme} radius={12} />
+                      ) : null}
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          {
+                            color: !activeCategory
+                              ? theme.ink
+                              : "rgba(255, 255, 255, 0.88)",
+                          },
+                        ]}
+                      >
+                        All categories
+                      </Text>
+                    </Pressable>
+                    {monthCategories.map((cat) => {
+                      const active = activeCategory === cat;
+                      return (
+                        <Pressable
+                          key={cat}
+                          onPress={() => {
+                            if (active) {
+                              setSelectedCategory(null);
+                              onClearCategory?.();
+                            } else {
+                              onClearCategory?.();
+                              setSelectedCategory(cat);
+                            }
+                            setPage(1);
+                          }}
+                          style={[
+                            styles.filterChip,
+                            {
+                              overflow: "hidden",
+                              backgroundColor: active
+                                ? theme.card
+                                : "rgba(255, 255, 255, 0.1)",
+                              borderColor: active
+                                ? hexToRgba(theme.leather.accent, 0.28)
+                                : "rgba(255, 255, 255, 0.18)",
+                            },
+                          ]}
+                        >
+                          {active ? (
+                            <LightLeatherSurface theme={theme} radius={12} />
+                          ) : null}
+                          <Text
+                            style={[
+                              styles.filterChipText,
+                              {
+                                color: active
+                                  ? theme.ink
+                                  : "rgba(255, 255, 255, 0.88)",
+                              },
+                            ]}
+                          >
+                            {cat}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </>
+              ) : null}
+
+              {/* Details */}
+              <Text style={[styles.filterGroupLabel, { color: "rgba(255,255,255,0.62)" }]}>
+                Details
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Pressable
+                  onPress={() => {
+                    setFilterHasItems((prev) => !prev);
+                    setPage(1);
+                  }}
+                  style={[
+                    styles.filterChip,
+                    {
+                      overflow: "hidden",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      backgroundColor: filterHasItems
+                        ? theme.card
+                        : "rgba(255, 255, 255, 0.1)",
+                      borderColor: filterHasItems
+                        ? hexToRgba(theme.leather.accent, 0.28)
+                        : "rgba(255, 255, 255, 0.18)",
+                    },
+                  ]}
+                >
+                  {filterHasItems ? (
+                    <LightLeatherSurface theme={theme} radius={12} />
+                  ) : null}
+                  <Icon
+                    name="receipt"
+                    size={12}
+                    color={filterHasItems ? theme.leather.accent : "rgba(255,255,255,0.88)"}
+                  />
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      {
+                        color: filterHasItems
+                          ? theme.ink
+                          : "rgba(255, 255, 255, 0.88)",
+                      },
+                    ]}
+                  >
+                    Has receipt
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setFilterHasPhoto((prev) => !prev);
+                    setPage(1);
+                  }}
+                  style={[
+                    styles.filterChip,
+                    {
+                      overflow: "hidden",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      backgroundColor: filterHasPhoto
+                        ? theme.card
+                        : "rgba(255, 255, 255, 0.1)",
+                      borderColor: filterHasPhoto
+                        ? hexToRgba(theme.leather.accent, 0.28)
+                        : "rgba(255, 255, 255, 0.18)",
+                    },
+                  ]}
+                >
+                  {filterHasPhoto ? (
+                    <LightLeatherSurface theme={theme} radius={12} />
+                  ) : null}
+                  <Icon
+                    name="paperclip"
+                    size={12}
+                    color={filterHasPhoto ? theme.leather.accent : "rgba(255,255,255,0.88)"}
+                  />
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      {
+                        color: filterHasPhoto
+                          ? theme.ink
+                          : "rgba(255, 255, 255, 0.88)",
+                      },
+                    ]}
+                  >
+                    Has photo
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ) : null}
 
@@ -5375,6 +5709,38 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontSize: 10,
     letterSpacing: 0.6,
+  },
+  filterCountBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  filterCountBadgeText: {
+    color: "#ffffff",
+    fontFamily: "Poppins_800ExtraBold",
+    fontSize: 9.5,
+    lineHeight: 11,
+    includeFontPadding: false,
+  },
+  filterResetLink: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 11,
+    lineHeight: 14,
+    includeFontPadding: false,
+  },
+  filterGroupLabel: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 10,
+    letterSpacing: 0.5,
+    marginBottom: 5,
+    includeFontPadding: false,
   },
   exportCsvPill: {
     flexDirection: "row",
