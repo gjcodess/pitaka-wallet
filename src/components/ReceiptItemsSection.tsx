@@ -35,7 +35,6 @@ import {
   type ThemeColors,
 } from "./SharedUI";
 
-const PITAKA_WALLET_MARK = require("../../assets/brand/pitaka-wallet-mark-white.webp");
 const PITAKA_TITLE_WHITE = require("../../assets/brand/pitaka-title-white.webp");
 const PITAKA_TITLE_BLACK = require("../../assets/brand/pitaka-title-black.webp");
 
@@ -878,21 +877,14 @@ export function ReceiptSheetModal({
               <ReceiptTearEdge color={paperBg} width={paperWidth} flip />
 
               <View style={[styles.paperBody, { backgroundColor: paperBg }]}>
-                {/* Pitaka Logo & Receipt Header */}
+                {/* Pitaka Title & Receipt Header */}
                 <View style={styles.receiptHeader}>
-                  <View style={styles.pitakaLockupRow}>
-                    <Image
-                      source={PITAKA_WALLET_MARK}
-                      resizeMode="contain"
-                      tintColor={theme.dark ? "#f3f4f6" : theme.leather.colors[1]}
-                      style={styles.pitakaMarkImg}
-                    />
-                    <Image
-                      source={theme.dark ? PITAKA_TITLE_WHITE : PITAKA_TITLE_BLACK}
-                      resizeMode="contain"
-                      style={styles.pitakaWordmarkImg}
-                    />
-                  </View>
+                  <Image
+                    source={theme.dark ? PITAKA_TITLE_WHITE : PITAKA_TITLE_BLACK}
+                    resizeMode="contain"
+                    tintColor={theme.dark ? "#f3f4f6" : "#1f1b16"}
+                    style={styles.pitakaWordmarkImg}
+                  />
                   <Text style={[styles.receiptBrand, { color: mutedInk }]}>
                     DIGITAL RECEIPT
                   </Text>
@@ -1477,21 +1469,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 4,
   },
-  pitakaLockupRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginBottom: 6,
-  },
-  pitakaMarkImg: {
-    width: 26,
-    height: 26,
-  },
   pitakaWordmarkImg: {
-    height: 24,
-    width: 112,
-    opacity: 0.94,
+    width: 120,
+    height: 40,
+    marginBottom: 4,
   },
   receiptBrand: {
     fontFamily: "Poppins_700Bold",
