@@ -21,6 +21,7 @@ import {
   EXPENSE_CATEGORIES,
   getWalletLocalId,
   INCOME_CATEGORIES,
+  isDiscreetHiddenWallet,
   money,
 } from "../types/wallet";
 import type { Wallet } from "../types/wallet";
@@ -339,6 +340,7 @@ export function ScheduleManager({
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
+  const [showHiddenInPicker, setShowHiddenInPicker] = useState(false);
   const [filterTab, setFilterTab] = useState<"all" | "expense" | "income">("all");
 
   const edit = (item: Schedule | null) => {
@@ -347,6 +349,7 @@ export function ScheduleManager({
     setError("");
     setConfirmDelete(false);
     setShowCategories(false);
+    setShowHiddenInPicker(false);
   };
 
   const saveRef = useRef<() => Promise<void>>(async () => {});
@@ -635,9 +638,15 @@ export function ScheduleManager({
   const existing = schedules.find(({ id }) => id === draft.id);
   const isIncome = draft.direction === "income";
   const categories = isIncome ? incomeCategories : expenseCategories;
-  const selectableWallets = wallets.some((w) => !w.isHidden)
+  const hasDiscreetHiddenWallets = wallets.some(isDiscreetHiddenWallet);
+  const selectableWallets = wallets.some(
+    (w) => !w.isHidden || isDiscreetHiddenWallet(w)
+  )
     ? wallets.filter(
-        (w) => !w.isHidden || getWalletLocalId(w) === draft.walletLocalId
+        (w) =>
+          !w.isHidden ||
+          (showHiddenInPicker && isDiscreetHiddenWallet(w)) ||
+          getWalletLocalId(w) === draft.walletLocalId
       )
     : wallets;
   const selectedWallet = wallets.find(
@@ -1051,7 +1060,57 @@ export function ScheduleManager({
 
       {/* Wallet */}
       <View style={styles.field}>
-        {fieldLabel("WALLET")}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {fieldLabel("WALLET")}
+          {hasDiscreetHiddenWallets ? (
+            <Pressable
+              onPress={() => setShowHiddenInPicker((prev) => !prev)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: showHiddenInPicker }}
+              style={({ pressed }) => [
+                {
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 99,
+                  borderWidth: 1,
+                  backgroundColor: showHiddenInPicker
+                    ? hexToRgba(theme.leather.accent, theme.dark ? 0.2 : 0.12)
+                    : theme.card,
+                  borderColor: showHiddenInPicker
+                    ? theme.leather.accent
+                    : hexToRgba(theme.leather.accent, 0.24),
+                  transform: [{ scale: pressed ? 0.97 : 1 }],
+                },
+              ]}
+            >
+              <Icon
+                name={showHiddenInPicker ? "eye" : "eye-off"}
+                size={12}
+                color={showHiddenInPicker ? theme.leather.accent : theme.muted}
+              />
+              <Text
+                style={{
+                  fontFamily: "Poppins_600SemiBold",
+                  fontSize: 11,
+                  includeFontPadding: false,
+                  marginTop: 0.5,
+                  color: showHiddenInPicker ? theme.leather.accent : theme.muted,
+                }}
+              >
+                {showHiddenInPicker ? "Showing hidden" : "Show hidden"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
         <View style={styles.choices}>
           {selectableWallets.map((wallet) => {
             const id = getWalletLocalId(wallet);

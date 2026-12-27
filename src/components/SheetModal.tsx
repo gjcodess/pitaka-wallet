@@ -33,6 +33,7 @@ import {
   getWalletLocalId,
   INCOME_CATEGORIES,
   isAdjustmentActivity,
+  isDiscreetHiddenWallet,
   isTransferActivity,
   money,
   Sheet,
@@ -310,6 +311,7 @@ export function SheetModal({
     onConfirm: () => void;
   } | null>(null);
   const [globalSearch, setGlobalSearch] = useState("");
+  const [showHiddenInPicker, setShowHiddenInPicker] = useState(false);
   const sheetScrollY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -324,6 +326,7 @@ export function SheetModal({
     setPendingDelete(null);
     setShowCustomTone(false);
     setGlobalSearch("");
+    setShowHiddenInPicker(false);
     setTransferFee(0);
     setPickingTransferSide(null);
     setUpdateMode("set");
@@ -460,10 +463,21 @@ export function SheetModal({
   // Profile states
   const [fullNameInput, setFullNameInput] = useState(profile.fullName);
 
+  const hasDiscreetHiddenWallets = useMemo(
+    () => wallets.some(isDiscreetHiddenWallet),
+    [wallets]
+  );
+
   const activeWallets = useMemo(() => {
-    const visible = wallets.filter((w) => !w.isHidden);
-    return visible.length > 0 ? visible : wallets;
-  }, [wallets]);
+    const allowed = wallets.filter(
+      (w) => !w.isHidden || (showHiddenInPicker && isDiscreetHiddenWallet(w))
+    );
+    if (allowed.length > 0) return allowed;
+    const anySelectable = wallets.filter(
+      (w) => !w.isHidden || isDiscreetHiddenWallet(w)
+    );
+    return anySelectable.length > 0 ? anySelectable : wallets;
+  }, [wallets, showHiddenInPicker]);
   const current = wallets.find((w) => w.id === walletId) || wallets[0];
   const sourceWallet = activeWallets.find((w) => w.id === source) || activeWallets[0];
   const destWallet = activeWallets.find((w) => w.id === destination) || activeWallets[0];
@@ -3335,7 +3349,7 @@ export function SheetModal({
                       </View>
                     ) : (() => {
                       const activeSide = pickingTransferSide ?? "from";
-                      const selectableWallets = wallets.filter((w) =>
+                      const selectableWallets = activeWallets.filter((w) =>
                         activeSide === "from"
                           ? w.id !== destination
                           : w.id !== source
@@ -3568,6 +3582,50 @@ export function SheetModal({
                                 : `Excludes ${sourceWallet.name}`}
                             </Text>
                           </View>
+                          {hasDiscreetHiddenWallets ? (
+                            <Pressable
+                              onPress={() => setShowHiddenInPicker((prev) => !prev)}
+                              accessibilityRole="switch"
+                              accessibilityState={{ checked: showHiddenInPicker }}
+                              style={({ pressed }) => [
+                                {
+                                  alignSelf: "flex-start",
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  paddingHorizontal: 11,
+                                  paddingVertical: 6,
+                                  borderRadius: 99,
+                                  borderWidth: 1,
+                                  marginBottom: 6,
+                                  backgroundColor: showHiddenInPicker
+                                    ? hexToRgba(theme.leather.accent, theme.dark ? 0.2 : 0.12)
+                                    : theme.card,
+                                  borderColor: showHiddenInPicker
+                                    ? theme.leather.accent
+                                    : hexToRgba(theme.leather.accent, 0.24),
+                                  transform: [{ scale: pressed ? 0.97 : 1 }],
+                                },
+                              ]}
+                            >
+                              <Icon
+                                name={showHiddenInPicker ? "eye" : "eye-off"}
+                                size={13}
+                                color={showHiddenInPicker ? theme.leather.accent : theme.muted}
+                              />
+                              <Text
+                                style={{
+                                  fontFamily: "Poppins_600SemiBold",
+                                  fontSize: 11.5,
+                                  includeFontPadding: false,
+                                  marginTop: 1,
+                                  color: showHiddenInPicker ? theme.leather.accent : theme.muted,
+                                }}
+                              >
+                                {showHiddenInPicker ? "Showing hidden" : "Show hidden"}
+                              </Text>
+                            </Pressable>
+                          ) : null}
                           {selectableWallets.map((w) => {
                             const active =
                               activeSide === "from"
@@ -3862,6 +3920,51 @@ export function SheetModal({
                         {money(entryValue)}
                       </Text>
                     </View>
+
+                    {hasDiscreetHiddenWallets ? (
+                      <Pressable
+                        onPress={() => setShowHiddenInPicker((prev) => !prev)}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: showHiddenInPicker }}
+                        style={({ pressed }) => [
+                          {
+                            alignSelf: "flex-start",
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 99,
+                            borderWidth: 1,
+                            marginBottom: 10,
+                            backgroundColor: showHiddenInPicker
+                              ? hexToRgba(theme.leather.accent, theme.dark ? 0.2 : 0.12)
+                              : theme.card,
+                            borderColor: showHiddenInPicker
+                              ? theme.leather.accent
+                              : hexToRgba(theme.leather.accent, 0.24),
+                            transform: [{ scale: pressed ? 0.97 : 1 }],
+                          },
+                        ]}
+                      >
+                        <Icon
+                          name={showHiddenInPicker ? "eye" : "eye-off"}
+                          size={13}
+                          color={showHiddenInPicker ? theme.leather.accent : theme.muted}
+                        />
+                        <Text
+                          style={{
+                            fontFamily: "Poppins_600SemiBold",
+                            fontSize: 11.5,
+                            includeFontPadding: false,
+                            marginTop: 1,
+                            color: showHiddenInPicker ? theme.leather.accent : theme.muted,
+                          }}
+                        >
+                          {showHiddenInPicker ? "Showing hidden" : "Show hidden"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
                     <View style={styles.walletVerticalList}>
                       {activeWallets.map((w) => {

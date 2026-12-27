@@ -141,6 +141,11 @@ export async function pickAndParseBackupFile(): Promise<PickBackupOutcome> {
         account: typeof w.account === "string" ? w.account : "Personal",
         logoKey: typeof w.logoKey === "string" ? w.logoKey : undefined,
         isHidden: Boolean(w.isHidden),
+        hiddenMode: w.isHidden
+          ? w.hiddenMode === "discreet"
+            ? "discreet"
+            : "locked"
+          : undefined,
         updatedAt: typeof w.updatedAt === "string" ? w.updatedAt : new Date().toISOString(),
         synced: false,
       }));

@@ -23,7 +23,7 @@ import {
   type PayLaterAccount,
   type PayLaterPresetKey,
 } from "../types/paylater";
-import { money, type Wallet } from "../types/wallet";
+import { isDiscreetHiddenWallet, money, type Wallet } from "../types/wallet";
 import { ScalePressable } from "../lib/motion";
 import { Icon } from "./Icon";
 import {
@@ -79,13 +79,22 @@ export const PayLaterModal = React.memo(function PayLaterModal({
   const [paidMonthsText, setPaidMonthsText] = useState("");
   const [note, setNote] = useState("");
   const [selectedWalletId, setSelectedWalletId] = useState<number | null>(null);
+  const [showHiddenInPicker, setShowHiddenInPicker] = useState(false);
 
   const sheetAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const closingRef = useRef(false);
 
-  const visibleWallets = useMemo(
-    () => wallets.filter((w) => !w.isHidden),
+  const hasDiscreetHiddenWallets = useMemo(
+    () => wallets.some(isDiscreetHiddenWallet),
     [wallets]
+  );
+
+  const visibleWallets = useMemo(
+    () =>
+      wallets.filter(
+        (w) => !w.isHidden || (showHiddenInPicker && isDiscreetHiddenWallet(w))
+      ),
+    [wallets, showHiddenInPicker]
   );
 
   useEffect(() => {
@@ -93,6 +102,7 @@ export const PayLaterModal = React.memo(function PayLaterModal({
       closingRef.current = false;
       setRenderedVisible(true);
       setMode({ type: "list" });
+      setShowHiddenInPicker(false);
       sheetAnim.stopAnimation();
       sheetAnim.setValue(0);
       Animated.timing(sheetAnim, {
@@ -1002,9 +1012,60 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                 </View>
               </View>
 
-              <Text style={[styles.fieldLabel, { color: theme.muted }]}>
-                Pay using wallet
-              </Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 4,
+                }}
+              >
+                <Text style={[styles.fieldLabel, { color: theme.muted, marginBottom: 0 }]}>
+                  Pay using wallet
+                </Text>
+                {hasDiscreetHiddenWallets ? (
+                  <Pressable
+                    onPress={() => setShowHiddenInPicker((prev) => !prev)}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: showHiddenInPicker }}
+                    style={({ pressed }) => [
+                      {
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 99,
+                        borderWidth: 1,
+                        backgroundColor: showHiddenInPicker
+                          ? hexToRgba(theme.leather.accent, theme.dark ? 0.2 : 0.12)
+                          : theme.card,
+                        borderColor: showHiddenInPicker
+                          ? theme.leather.accent
+                          : hexToRgba(theme.leather.accent, 0.24),
+                        transform: [{ scale: pressed ? 0.97 : 1 }],
+                      },
+                    ]}
+                  >
+                    <Icon
+                      name={showHiddenInPicker ? "eye" : "eye-off"}
+                      size={12}
+                      color={showHiddenInPicker ? theme.leather.accent : theme.muted}
+                    />
+                    <Text
+                      style={{
+                        fontFamily: "Poppins_600SemiBold",
+                        fontSize: 11,
+                        includeFontPadding: false,
+                        marginTop: 0.5,
+                        color: showHiddenInPicker ? theme.leather.accent : theme.muted,
+                      }}
+                    >
+                      {showHiddenInPicker ? "Showing hidden" : "Show hidden"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
               <ScrollView
                 showsVerticalScrollIndicator={false}
                 style={styles.scroll}

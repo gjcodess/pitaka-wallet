@@ -55,6 +55,7 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
       account TEXT NOT NULL DEFAULT 'Personal',
       logo_key TEXT NOT NULL DEFAULT '',
       is_hidden INTEGER NOT NULL DEFAULT 0,
+      hidden_mode TEXT NOT NULL DEFAULT 'locked',
       sort_order INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
       synced INTEGER NOT NULL DEFAULT 0
@@ -96,6 +97,14 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   try {
     await dbInstance.execAsync(
       "ALTER TABLE wallets ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0;"
+    );
+  } catch {
+    // Column already exists on fresh DBs
+  }
+
+  try {
+    await dbInstance.execAsync(
+      "ALTER TABLE wallets ADD COLUMN hidden_mode TEXT NOT NULL DEFAULT 'locked';"
     );
   } catch {
     // Column already exists on fresh DBs
@@ -164,6 +173,7 @@ export async function loadLocalState(): Promise<{
     account: string;
     logo_key?: string;
     is_hidden?: number;
+    hidden_mode?: string;
     updated_at: string;
     synced: number;
   }>("SELECT * FROM wallets ORDER BY sort_order ASC, id ASC");
@@ -201,6 +211,12 @@ export async function loadLocalState(): Promise<{
     account: r.account,
     logoKey: r.logo_key || undefined,
     isHidden: r.is_hidden === 1,
+    hiddenMode:
+      r.is_hidden === 1
+        ? r.hidden_mode === "discreet"
+          ? "discreet"
+          : "locked"
+        : undefined,
     updatedAt: r.updated_at,
     synced: r.synced === 1,
   }));
@@ -348,8 +364,8 @@ export async function saveWalletsToSQLite(wallets: Wallet[]): Promise<void> {
         const localId = w.localId || `wallet-${w.id}`;
         keepIds.add(localId);
         await db.runAsync(
-          `INSERT OR REPLACE INTO wallets (id, local_id, name, type, balance, mark, tone, account, logo_key, is_hidden, sort_order, updated_at, synced)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO wallets (id, local_id, name, type, balance, mark, tone, account, logo_key, is_hidden, hidden_mode, sort_order, updated_at, synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             w.id,
             localId,
@@ -361,6 +377,7 @@ export async function saveWalletsToSQLite(wallets: Wallet[]): Promise<void> {
             w.account,
             w.logoKey || "",
             w.isHidden ? 1 : 0,
+            w.isHidden ? (w.hiddenMode === "discreet" ? "discreet" : "locked") : "locked",
             i,
             w.updatedAt || now,
             w.synced ? 1 : 0,
@@ -523,8 +540,8 @@ export async function restoreLocalStateToSQLite(
     for (let i = 0; i < wallets.length; i++) {
       const w = wallets[i];
       await db.runAsync(
-        `INSERT OR REPLACE INTO wallets (id, local_id, name, type, balance, mark, tone, account, logo_key, is_hidden, sort_order, updated_at, synced)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        `INSERT OR REPLACE INTO wallets (id, local_id, name, type, balance, mark, tone, account, logo_key, is_hidden, hidden_mode, sort_order, updated_at, synced)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         [
           w.id,
           w.localId || `wallet-${w.id}`,
@@ -536,6 +553,7 @@ export async function restoreLocalStateToSQLite(
           w.account,
           w.logoKey || "",
           w.isHidden ? 1 : 0,
+          w.isHidden ? (w.hiddenMode === "discreet" ? "discreet" : "locked") : "locked",
           i,
           w.updatedAt || now,
         ]

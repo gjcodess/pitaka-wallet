@@ -79,6 +79,8 @@ export type Tone =
   | "graphite"
   | "rose";
 
+export type HiddenMode = "discreet" | "locked";
+
 export type Wallet = {
   id: number;
   localId?: string;
@@ -90,9 +92,18 @@ export type Wallet = {
   account: string;
   logoKey?: string;
   isHidden?: boolean;
+  hiddenMode?: HiddenMode;
   updatedAt?: string;
   synced?: boolean;
 };
+
+export function isDiscreetHiddenWallet(wallet: Wallet): boolean {
+  return Boolean(wallet.isHidden && wallet.hiddenMode === "discreet");
+}
+
+export function isLockedHiddenWallet(wallet: Wallet): boolean {
+  return Boolean(wallet.isHidden && wallet.hiddenMode !== "discreet");
+}
 
 export type ActivityItem = {
   id: number;

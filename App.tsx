@@ -1517,12 +1517,16 @@ export default function App() {
 
   const [pendingHideWallet, setPendingHideWallet] = useState<Wallet | null>(null);
   const [renderedHideWallet, setRenderedHideWallet] = useState<Wallet | null>(null);
+  const [hideWalletMode, setHideWalletMode] = useState<"discreet" | "locked">("discreet");
   const renderedHideRef = useRef<Wallet | null>(null);
   renderedHideRef.current = renderedHideWallet;
   const hideSheetAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (pendingHideWallet) {
+      setHideWalletMode(
+        pendingHideWallet.hiddenMode === "locked" ? "locked" : "discreet"
+      );
       hideSheetAnim.stopAnimation();
       hideSheetAnim.setValue(0);
       setRenderedHideWallet(pendingHideWallet);
@@ -1688,12 +1692,18 @@ export default function App() {
   }, [hasTopConfirmModal, dismissExitConfirm, dismissDeleteConfirm, dismissHideConfirm, handleCloseWalletDetail, handleTabChange]);
 
   const applyToggleWalletHidden = useCallback(
-    (targetWallet: Wallet) => {
+    (targetWallet: Wallet, mode: "discreet" | "locked" = "discreet") => {
       const nowIso = new Date().toISOString();
       const nextHidden = !targetWallet.isHidden;
       const nextWallets = walletsRef.current.map((w) =>
         w.id === targetWallet.id
-          ? { ...w, isHidden: nextHidden, updatedAt: nowIso, synced: false }
+          ? {
+              ...w,
+              isHidden: nextHidden,
+              hiddenMode: nextHidden ? mode : undefined,
+              updatedAt: nowIso,
+              synced: false,
+            }
           : w
       );
       walletsRef.current = nextWallets;
@@ -1703,7 +1713,9 @@ export default function App() {
       }
       setToast(
         nextHidden
-          ? `${targetWallet.name} hidden from totals`
+          ? mode === "discreet"
+            ? `${targetWallet.name} hidden from view · Still usable`
+            : `${targetWallet.name} hidden completely`
           : `${targetWallet.name} restored to wallet`
       );
     },
@@ -2710,11 +2722,116 @@ export default function App() {
                 ? `Unhide "${renderedHideWallet.name}"?`
                 : `Hide "${renderedHideWallet.name}"?`}
             </Text>
-            <Text style={[styles.confirmSub, { color: theme.muted }]}>
+            <Text style={[styles.confirmSub, { color: theme.muted, marginBottom: renderedHideWallet.isHidden ? 20 : 14 }]}>
               {renderedHideWallet.isHidden
                 ? "This card will be restored to your Wallets list, Home stack, and total balance."
-                : 'This card will be excluded from your total balance, Home stack, and monthly stats. Past transactions stay in Activity as "Hidden wallet".'}
+                : "Choose how this card should stay hidden from your main wallet."}
             </Text>
+            {!renderedHideWallet.isHidden ? (
+              <View style={styles.deleteChoiceList}>
+                <Pressable
+                  onPress={() => setHideWalletMode("discreet")}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: hideWalletMode === "discreet" }}
+                  style={({ pressed }) => [
+                    styles.deleteChoiceCard,
+                    {
+                      overflow: "hidden",
+                      backgroundColor:
+                        hideWalletMode === "discreet"
+                          ? hexToRgba(theme.leather.accent, theme.dark ? 0.18 : 0.1)
+                          : theme.card,
+                      borderColor:
+                        hideWalletMode === "discreet"
+                          ? theme.leather.accent
+                          : hexToRgba(theme.leather.accent, 0.22),
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
+                >
+                  <LightLeatherSurface theme={theme} radius={16} />
+                  <View
+                    style={[
+                      styles.deleteChoiceRadio,
+                      {
+                        borderColor:
+                          hideWalletMode === "discreet"
+                            ? theme.leather.accent
+                            : hexToRgba(theme.muted, 0.45),
+                      },
+                    ]}
+                  >
+                    {hideWalletMode === "discreet" ? (
+                      <View
+                        style={[
+                          styles.deleteChoiceRadioDot,
+                          { backgroundColor: theme.leather.accent },
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.deleteChoiceTitle, { color: theme.ink }]}>
+                      Hide from view (still usable)
+                    </Text>
+                    <Text style={[styles.deleteChoiceDesc, { color: theme.muted }]}>
+                      Excluded from totals and Home stack. Tap "Show hidden" in pickers to use it.
+                    </Text>
+                  </View>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setHideWalletMode("locked")}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: hideWalletMode === "locked" }}
+                  style={({ pressed }) => [
+                    styles.deleteChoiceCard,
+                    {
+                      overflow: "hidden",
+                      backgroundColor:
+                        hideWalletMode === "locked"
+                          ? hexToRgba(theme.leather.accent, theme.dark ? 0.18 : 0.1)
+                          : theme.card,
+                      borderColor:
+                        hideWalletMode === "locked"
+                          ? theme.leather.accent
+                          : hexToRgba(theme.leather.accent, 0.22),
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
+                >
+                  <LightLeatherSurface theme={theme} radius={16} />
+                  <View
+                    style={[
+                      styles.deleteChoiceRadio,
+                      {
+                        borderColor:
+                          hideWalletMode === "locked"
+                            ? theme.leather.accent
+                            : hexToRgba(theme.muted, 0.45),
+                      },
+                    ]}
+                  >
+                    {hideWalletMode === "locked" ? (
+                      <View
+                        style={[
+                          styles.deleteChoiceRadioDot,
+                          { backgroundColor: theme.leather.accent },
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.deleteChoiceTitle, { color: theme.ink }]}>
+                      Hide completely
+                    </Text>
+                    <Text style={[styles.deleteChoiceDesc, { color: theme.muted }]}>
+                      Excluded from totals, Home stack, and blocked from transaction pickers.
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.confirmBtnRow}>
               <ScalePressable
                 onPress={() => dismissHideConfirm()}
@@ -2736,8 +2853,9 @@ export default function App() {
               <ScalePressable
                 onPress={() => {
                   const target = renderedHideWallet;
+                  const mode = hideWalletMode;
                   dismissHideConfirm(() => {
-                    if (target) applyToggleWalletHidden(target);
+                    if (target) applyToggleWalletHidden(target, mode);
                   });
                 }}
                 scaleTo={0.965}
