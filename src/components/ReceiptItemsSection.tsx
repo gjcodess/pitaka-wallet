@@ -880,29 +880,19 @@ export function ReceiptSheetModal({
               <View style={[styles.paperBody, { backgroundColor: paperBg }]}>
                 {/* Pitaka Logo & Receipt Header */}
                 <View style={styles.receiptHeader}>
-                  <View
-                    style={[
-                      styles.receiptIconWrap,
-                      {
-                        backgroundColor: theme.dark
-                          ? "rgba(255,255,255,0.07)"
-                          : "rgba(92,72,48,0.08)",
-                        borderColor: ruleColor,
-                      },
-                    ]}
-                  >
+                  <View style={styles.pitakaLockupRow}>
                     <Image
                       source={PITAKA_WALLET_MARK}
                       resizeMode="contain"
                       tintColor={theme.dark ? "#f3f4f6" : theme.leather.colors[1]}
                       style={styles.pitakaMarkImg}
                     />
+                    <Image
+                      source={theme.dark ? PITAKA_TITLE_WHITE : PITAKA_TITLE_BLACK}
+                      resizeMode="contain"
+                      style={styles.pitakaWordmarkImg}
+                    />
                   </View>
-                  <Image
-                    source={theme.dark ? PITAKA_TITLE_WHITE : PITAKA_TITLE_BLACK}
-                    resizeMode="contain"
-                    style={styles.pitakaWordmarkImg}
-                  />
                   <Text style={[styles.receiptBrand, { color: mutedInk }]}>
                     DIGITAL RECEIPT
                   </Text>
@@ -1073,7 +1063,7 @@ export function ReceiptSheetModal({
                 <LightLeatherSurface theme={theme} radius={16} />
                 <Icon name="download" size={15} color={theme.leather.accent} />
                 <Text style={[styles.modalActionTextLight, { color: theme.ink }]}>
-                  {savingPng ? "Saving…" : "Save PNG"}
+                  {savingPng ? "Saving…" : "Save"}
                 </Text>
               </ScalePressable>
               {onEdit ? (
@@ -1338,7 +1328,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 15,
     paddingVertical: 14,
-    marginTop: 12,
+    marginTop: 2,
+    marginBottom: 14,
   },
   previewHead: {
     flexDirection: "row",
@@ -1486,24 +1477,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 4,
   },
-  receiptIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 13,
-    borderWidth: 1,
+  pitakaLockupRow: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 8,
+    gap: 8,
+    marginBottom: 6,
   },
   pitakaMarkImg: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
   },
   pitakaWordmarkImg: {
-    height: 15,
-    width: 78,
-    marginBottom: 4,
-    opacity: 0.9,
+    height: 24,
+    width: 112,
+    opacity: 0.94,
   },
   receiptBrand: {
     fontFamily: "Poppins_700Bold",
