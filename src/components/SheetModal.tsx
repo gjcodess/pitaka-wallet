@@ -5757,23 +5757,33 @@ export function SheetModal({
                     <Text
                       style={[
                         styles.txDetailAmount,
-                        { color: isPositive ? "#6ee7b7" : "#ffffff" },
+                        {
+                          color: isTransfer
+                            ? "#ffffff"
+                            : isPositive
+                              ? "#6ee7b7"
+                              : "#ffffff",
+                        },
                       ]}
                     >
                       {hidden
                         ? "₱ ••••••"
-                        : `${isPositive ? "+" : "-"} ${money(Math.abs(activity.amount))}`}
+                        : isTransfer
+                          ? money(Math.abs(activity.amount))
+                          : `${isPositive ? "+" : "-"} ${money(Math.abs(activity.amount))}`}
                     </Text>
                     <View
                       style={[
                         styles.txTypePill,
                         {
-                          backgroundColor: isPositive
-                            ? "rgba(110, 231, 183, 0.16)"
-                            : "rgba(255, 255, 255, 0.12)",
-                          borderColor: isPositive
-                            ? "rgba(110, 231, 183, 0.28)"
-                            : "rgba(255, 255, 255, 0.18)",
+                          backgroundColor:
+                            !isTransfer && isPositive
+                              ? "rgba(110, 231, 183, 0.16)"
+                              : "rgba(255, 255, 255, 0.12)",
+                          borderColor:
+                            !isTransfer && isPositive
+                              ? "rgba(110, 231, 183, 0.28)"
+                              : "rgba(255, 255, 255, 0.18)",
                         },
                       ]}
                     >
@@ -5781,13 +5791,16 @@ export function SheetModal({
                         style={[
                           styles.txTypePillText,
                           {
-                            color: isPositive
-                              ? "#6ee7b7"
-                              : "rgba(255, 255, 255, 0.9)",
+                            color:
+                              !isTransfer && isPositive
+                                ? "#6ee7b7"
+                                : "rgba(255, 255, 255, 0.9)",
                           },
                         ]}
                       >
-                        {isPositive ? "Money in" : "Money out"} · {activity.kind}
+                        {isTransfer
+                          ? "Internal transfer"
+                          : `${isPositive ? "Money in" : "Money out"} · ${activity.kind}`}
                       </Text>
                     </View>
                   </View>

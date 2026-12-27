@@ -2058,14 +2058,23 @@ export const ActivityScreen = React.memo(function ActivityScreen({
         groups.push(group);
       }
       group.items.push(item);
-      group.dayNet += item.amount;
+      if (typeFilter === "Transfers") {
+        group.dayNet += Math.abs(item.amount);
+      } else if (!isTransferActivity(item)) {
+        group.dayNet += item.amount;
+      }
     }
     return groups;
-  }, [pageItems]);
+  }, [pageItems, typeFilter]);
 
   const filteredNetTotal = useMemo(
-    () => filteredActivities.reduce((sum, item) => sum + item.amount, 0),
-    [filteredActivities]
+    () =>
+      filteredActivities.reduce((sum, item) => {
+        if (typeFilter === "Transfers") return sum + Math.abs(item.amount);
+        if (isTransferActivity(item)) return sum;
+        return sum + item.amount;
+      }, 0),
+    [filteredActivities, typeFilter]
   );
 
   const activityMonthFlow = useMemo(() => {
@@ -3519,13 +3528,17 @@ export const ActivityScreen = React.memo(function ActivityScreen({
                   styles.activityFilteredTotal,
                   {
                     color:
-                      filteredNetTotal > 0 ? theme.positive : theme.ink,
+                      typeFilter !== "Transfers" && filteredNetTotal > 0
+                        ? theme.positive
+                        : theme.ink,
                   },
                 ]}
               >
                 {hidden
                   ? "••••"
-                  : `${filteredNetTotal >= 0 ? "+" : "-"}${money(Math.abs(filteredNetTotal))}`}
+                  : typeFilter === "Transfers"
+                    ? money(Math.abs(filteredNetTotal))
+                    : `${filteredNetTotal >= 0 ? "+" : "-"}${money(Math.abs(filteredNetTotal))}`}
               </Text>
             </View>
           ) : null}
@@ -3543,13 +3556,17 @@ export const ActivityScreen = React.memo(function ActivityScreen({
                         styles.activityDateTotal,
                         {
                           color:
-                            group.dayNet > 0 ? theme.positive : theme.muted,
+                            typeFilter !== "Transfers" && group.dayNet > 0
+                              ? theme.positive
+                              : theme.muted,
                         },
                       ]}
                     >
                       {hidden
                         ? "••••"
-                        : `${group.dayNet >= 0 ? "+" : "-"}${money(Math.abs(group.dayNet))}`}
+                        : typeFilter === "Transfers"
+                          ? money(Math.abs(group.dayNet))
+                          : `${group.dayNet >= 0 ? "+" : "-"}${money(Math.abs(group.dayNet))}`}
                     </Text>
                   </View>
                   <View style={styles.txList}>

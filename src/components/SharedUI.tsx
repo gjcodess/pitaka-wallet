@@ -15,6 +15,7 @@ import {
   ActivityItem,
   formatActivityDisplayDate,
   getActivityDate,
+  isTransferActivity,
   money,
   Tab,
   Tone,
@@ -837,12 +838,20 @@ export function TxRow({
         <Text
           style={[
             styles.txAmount,
-            { color: isPositive ? theme.positive : theme.ink },
+            {
+              color: isTransferActivity(item)
+                ? theme.ink
+                : isPositive
+                  ? theme.positive
+                  : theme.ink,
+            },
           ]}
         >
           {hidden
             ? "••••"
-            : `${isPositive ? "+" : "-"} ${money(Math.abs(item.amount))}`}
+            : isTransferActivity(item)
+              ? money(Math.abs(item.amount))
+              : `${isPositive ? "+" : "-"} ${money(Math.abs(item.amount))}`}
         </Text>
         <Text style={[styles.txDate, { color: theme.muted }]} numberOfLines={1}>
           {dateLabel ??
