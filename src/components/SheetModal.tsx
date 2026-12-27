@@ -3638,8 +3638,10 @@ export function SheetModal({
                                 style={{
                                   fontFamily: "Poppins_600SemiBold",
                                   fontSize: 11.5,
+                                  lineHeight: 15,
                                   includeFontPadding: false,
-                                  marginTop: 1,
+                                  textAlignVertical: "center",
+                                  marginTop: 1.5,
                                   color: showHiddenInPicker ? theme.leather.accent : theme.muted,
                                 }}
                               >
@@ -3963,8 +3965,10 @@ export function SheetModal({
                                   styles.feeChipText,
                                   {
                                     color: active ? "#ffffff" : theme.ink,
+                                    lineHeight: 15,
                                     includeFontPadding: false,
-                                    marginTop: 1,
+                                    textAlignVertical: "center",
+                                    marginTop: 1.5,
                                   },
                                 ]}
                               >
@@ -4068,8 +4072,10 @@ export function SheetModal({
                           style={{
                             fontFamily: "Poppins_600SemiBold",
                             fontSize: 11.5,
+                            lineHeight: 15,
                             includeFontPadding: false,
-                            marginTop: 1,
+                            textAlignVertical: "center",
+                            marginTop: 1.5,
                             color: showHiddenInPicker ? theme.leather.accent : theme.muted,
                           }}
                         >

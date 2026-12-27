@@ -1056,8 +1056,10 @@ export const PayLaterModal = React.memo(function PayLaterModal({
                       style={{
                         fontFamily: "Poppins_600SemiBold",
                         fontSize: 11,
+                        lineHeight: 14,
                         includeFontPadding: false,
-                        marginTop: 0.5,
+                        textAlignVertical: "center",
+                        marginTop: 1.5,
                         color: showHiddenInPicker ? theme.leather.accent : theme.muted,
                       }}
                     >

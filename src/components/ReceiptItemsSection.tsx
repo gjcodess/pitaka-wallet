@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
+  Alert,
+  Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,7 +11,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
+import { File, Paths } from "expo-file-system";
+import Svg, {
+  G,
+  Line,
+  Path,
+  Rect,
+  Text as SvgText,
+} from "react-native-svg";
 import {
   getReceiptSubtotal,
   money,
@@ -24,6 +34,60 @@ import {
   LightLeatherSurface,
   type ThemeColors,
 } from "./SharedUI";
+
+const PITAKA_WALLET_MARK = require("../../assets/brand/pitaka-wallet-mark-white.webp");
+const PITAKA_TITLE_WHITE = require("../../assets/brand/pitaka-title-white.webp");
+const PITAKA_TITLE_BLACK = require("../../assets/brand/pitaka-title-black.webp");
+
+function DashedLine({
+  color,
+  marginVertical = 9,
+}: {
+  color: string;
+  marginVertical?: number;
+}) {
+  return (
+    <View style={{ width: "100%", height: 1, marginVertical }}>
+      <Svg width="100%" height={1} preserveAspectRatio="none">
+        <Line
+          x1="0"
+          y1="0.5"
+          x2="100%"
+          y2="0.5"
+          stroke={color}
+          strokeWidth={1}
+          strokeDasharray="4,3"
+        />
+      </Svg>
+    </View>
+  );
+}
+
+function buildBarcodeBars(seed: number, totalWidth = 192): { x: number; w: number }[] {
+  const result: { x: number; w: number }[] = [];
+  let x = 0;
+  let s = Math.abs(seed * 2654435761) >>> 0;
+  while (x < totalWidth) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const w = (s % 3) + 1;
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const gap = (s % 3) + 1.5;
+    if (x + w <= totalWidth) result.push({ x, w });
+    x += w + gap;
+  }
+  return result;
+}
+
+function buildTearPath(width: number, toothW = 14, toothH = 7, flip = false): string {
+  const count = Math.max(8, Math.ceil(width / toothW));
+  let d = flip ? `M 0 ${toothH} ` : `M 0 0 `;
+  for (let i = 0; i < count; i++) {
+    const mid = i * toothW + toothW / 2;
+    const end = (i + 1) * toothW;
+    d += flip ? `L ${mid} 0 L ${end} ${toothH} ` : `L ${mid} ${toothH} L ${end} 0 `;
+  }
+  return d + "Z";
+}
 
 export type ReceiptDraftRow = {
   id: string;
@@ -130,20 +194,7 @@ function ReceiptBarcode({
   seed: number;
   color: string;
 }) {
-  const bars = useMemo(() => {
-    const result: { x: number; w: number }[] = [];
-    let x = 0;
-    let s = Math.abs(seed * 2654435761) >>> 0;
-    while (x < 192) {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      const w = (s % 3) + 1;
-      s = (s * 1664525 + 1013904223) >>> 0;
-      const gap = (s % 3) + 1.5;
-      if (x + w <= 192) result.push({ x, w });
-      x += w + gap;
-    }
-    return result;
-  }, [seed]);
+  const bars = useMemo(() => buildBarcodeBars(seed, 192), [seed]);
 
   return (
     <Svg width={192} height={30} viewBox="0 0 192 30">
@@ -441,6 +492,7 @@ export function ReceiptPreviewCard({
   const subtotal = getReceiptSubtotal(items);
   const preview = items.slice(0, 3);
   const remaining = items.length - preview.length;
+  const ruleColor = hexToRgba(theme.leather.accent, theme.dark ? 0.28 : 0.22);
 
   return (
     <Pressable
@@ -451,40 +503,76 @@ export function ReceiptPreviewCard({
         styles.previewCard,
         {
           overflow: "hidden",
-          backgroundColor: theme.dark ? "#1b1e24" : "#fbf8f3",
-          borderColor: theme.dark
-            ? "rgba(255,255,255,0.12)"
-            : "rgba(92,72,48,0.18)",
+          backgroundColor: theme.card,
+          borderColor: hexToRgba(theme.leather.accent, 0.24),
           transform: [{ scale: pressed ? 0.985 : 1 }],
         },
         cardShadow(theme.dark),
       ]}
     >
+      <LightLeatherSurface theme={theme} radius={20} />
+
       <View style={styles.previewHead}>
         <View style={styles.previewHeadLeft}>
-          <Icon name="receipt" size={14} color={theme.leather.accent} />
-          <Text style={[styles.previewEyebrow, { color: theme.muted }]}>
-            {`RECEIPT · ${items.length} ITEM${items.length === 1 ? "" : "S"}`}
-          </Text>
+          <View
+            style={[
+              styles.previewIconPill,
+              {
+                backgroundColor: hexToRgba(
+                  theme.leather.accent,
+                  theme.dark ? 0.22 : 0.12
+                ),
+              },
+            ]}
+          >
+            <Icon name="receipt" size={13} color={theme.leather.accent} />
+          </View>
+          <View>
+            <Text style={[styles.previewEyebrow, { color: theme.ink }]}>
+              Receipt breakdown
+            </Text>
+            <Text style={[styles.previewCountSub, { color: theme.muted }]}>
+              {`${items.length} item${items.length === 1 ? "" : "s"}`}
+            </Text>
+          </View>
         </View>
-        <View style={styles.previewAction}>
+        <View
+          style={[
+            styles.previewActionPill,
+            {
+              backgroundColor: hexToRgba(
+                theme.leather.accent,
+                theme.dark ? 0.2 : 0.1
+              ),
+              borderColor: hexToRgba(theme.leather.accent, 0.22),
+            },
+          ]}
+        >
           <Text style={[styles.previewActionText, { color: theme.leather.accent }]}>
             View receipt
           </Text>
-          <Icon name="chevron" size={13} color={theme.leather.accent} />
+          <Icon name="chevron" size={12} color={theme.leather.accent} />
         </View>
       </View>
 
-      <View
-        style={[
-          styles.dashedRule,
-          {
-            borderBottomColor: theme.dark
-              ? "rgba(255,255,255,0.14)"
-              : "rgba(92,72,48,0.18)",
-          },
-        ]}
-      />
+      <DashedLine color={ruleColor} marginVertical={10} />
+
+      <View style={styles.previewColHead}>
+        <Text style={[styles.previewColLabel, { width: 32, color: theme.muted }]}>
+          QTY
+        </Text>
+        <Text style={[styles.previewColLabel, { flex: 1, color: theme.muted }]}>
+          ITEM
+        </Text>
+        <Text
+          style={[
+            styles.previewColLabel,
+            { textAlign: "right", color: theme.muted },
+          ]}
+        >
+          PRICE
+        </Text>
+      </View>
 
       <View style={styles.previewRows}>
         {preview.map((it, idx) => {
@@ -492,11 +580,14 @@ export function ReceiptPreviewCard({
           const lineTotal = Number((qty * (Number(it.price) || 0)).toFixed(2));
           return (
             <View key={`${it.name}-${idx}`} style={styles.previewRow}>
+              <Text style={[styles.previewItemQty, { color: theme.muted }]}>
+                {`${qty}×`}
+              </Text>
               <Text
                 style={[styles.previewItemName, { color: theme.ink }]}
                 numberOfLines={1}
               >
-                {qty > 1 ? `${qty}× ${it.name}` : it.name}
+                {it.name}
               </Text>
               <Text style={[styles.previewItemPrice, { color: theme.ink }]}>
                 {hidden ? "••••" : money(lineTotal)}
@@ -511,18 +602,7 @@ export function ReceiptPreviewCard({
         ) : null}
       </View>
 
-      <View
-        style={[
-          styles.dashedRule,
-          {
-            borderBottomColor: theme.dark
-              ? "rgba(255,255,255,0.14)"
-              : "rgba(92,72,48,0.18)",
-            marginTop: 8,
-            marginBottom: 8,
-          },
-        ]}
-      />
+      <DashedLine color={ruleColor} marginVertical={10} />
 
       <View style={styles.previewTotalRow}>
         <Text style={[styles.previewTotalLabel, { color: theme.muted }]}>
@@ -558,24 +638,97 @@ export function ReceiptSheetModal({
   theme: ThemeColors;
 }) {
   const [paperWidth, setPaperWidth] = useState(320);
-  if (!activity || !activity.items?.length) return null;
+  const [savingPng, setSavingPng] = useState(false);
+  const exportSvgRef = useRef<Svg | null>(null);
 
-  const items = activity.items;
-  const subtotal = getReceiptSubtotal(items);
-  const totalAbs = Math.abs(activity.amount);
+  const items = activity?.items ?? [];
+  const subtotal = useMemo(() => getReceiptSubtotal(items), [items]);
+  const totalAbs = Math.abs(activity?.amount ?? 0);
   const diff = Number((totalAbs - subtotal).toFixed(2));
   const hasDiff = Math.abs(diff) >= 0.01;
+  const totalUnits = useMemo(
+    () => items.reduce((sum, it) => sum + (it.qty && it.qty > 0 ? it.qty : 1), 0),
+    [items]
+  );
+
+  const handleSavePng = useCallback(async () => {
+    if (!activity || !exportSvgRef.current || savingPng) return;
+    setSavingPng(true);
+    try {
+      const svgNode = exportSvgRef.current;
+      const base64 = await new Promise<string>((resolve, reject) => {
+        try {
+          svgNode.toDataURL((data: string) => {
+            if (data) resolve(data);
+            else reject(new Error("Empty PNG output"));
+          });
+        } catch (err) {
+          reject(err);
+        }
+      });
+
+      const filename = `pitaka-receipt-${activity.id}.png`;
+      if (Platform.OS === "web") {
+        if (typeof document !== "undefined") {
+          const link = document.createElement("a");
+          link.href = `data:image/png;base64,${base64}`;
+          link.download = filename;
+          link.click();
+        }
+        return;
+      }
+
+      const file = new File(Paths.cache, filename);
+      if (file.exists) {
+        file.delete();
+      }
+      file.create({ overwrite: true });
+      file.write(base64, { encoding: "base64" });
+
+      const Sharing = require("expo-sharing") as typeof import("expo-sharing");
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: "image/png",
+          dialogTitle: "Save Pitaka Receipt",
+          UTI: "public.png",
+        });
+      } else {
+        Alert.alert("Saved", `Receipt saved to cache as ${filename}`);
+      }
+    } catch (err: any) {
+      Alert.alert(
+        "Could not save receipt",
+        err?.message || "Please try again."
+      );
+    } finally {
+      setSavingPng(false);
+    }
+  }, [activity, savingPng]);
+
+  if (!activity || !items.length) return null;
 
   const paperBg = theme.dark ? "#1c1f26" : "#fcf9f4";
   const ink = theme.dark ? "#f3f4f6" : "#1f1b16";
   const mutedInk = theme.dark ? "#a1a6b3" : "#6c6256";
   const ruleColor = theme.dark
-    ? "rgba(255, 255, 255, 0.16)"
-    : "rgba(92, 72, 48, 0.22)";
+    ? "rgba(255, 255, 255, 0.18)"
+    : "rgba(92, 72, 48, 0.24)";
   const barcodeColor = theme.dark
     ? "rgba(243, 244, 246, 0.72)"
     : "rgba(31, 27, 22, 0.78)";
   const refCode = `PTK-${String(activity.id).slice(-6).padStart(6, "0")}`;
+
+  // Off-screen crisp SVG layout for PNG export
+  const expW = 360;
+  const expItemRowH = 26;
+  const expItemsStartY = 238;
+  const expAfterItemsY = expItemsStartY + items.length * expItemRowH + 14;
+  const expTotalsY = expAfterItemsY + 18;
+  const expGrandY = expTotalsY + (hasDiff ? 46 : 26);
+  const expBarcodeY = expGrandY + 42;
+  const expBodyH = expBarcodeY + 72;
+  const expH = expBodyH + 14;
+  const expBars = buildBarcodeBars(activity.id, 200);
 
   return (
     <Modal
@@ -587,6 +740,129 @@ export function ReceiptSheetModal({
     >
       <View style={styles.modalRoot}>
         <Pressable style={styles.modalBackdrop} onPress={onClose} />
+
+        {/* Hidden export SVG (always archival light paper for clean sharing) */}
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", left: -2000, top: -2000, opacity: 0.01 }}
+        >
+          <Svg
+            ref={exportSvgRef}
+            width={expW * 2}
+            height={expH * 2}
+            viewBox={`0 0 ${expW} ${expH}`}
+          >
+            <Path d={buildTearPath(expW, 12, 7, true)} fill="#fcf9f4" />
+            <Rect x={0} y={7} width={expW} height={expBodyH - 7} fill="#fcf9f4" />
+            <G transform={`translate(0, ${expBodyH})`}>
+              <Path d={buildTearPath(expW, 12, 7, false)} fill="#fcf9f4" />
+            </G>
+
+            {/* Header */}
+            <Rect
+              x={expW / 2 - 20}
+              y={26}
+              width={40}
+              height={40}
+              rx={11}
+              fill="#f1ece3"
+              stroke="#d5cabb"
+              strokeWidth={1}
+            />
+            <SvgText
+              x={expW / 2}
+              y={52}
+              fill="#1f1b16"
+              fontSize={16}
+              fontWeight="bold"
+              textAnchor="middle"
+            >
+              P
+            </SvgText>
+            <SvgText
+              x={expW / 2}
+              y={88}
+              fill="#6c6256"
+              fontSize={10}
+              fontWeight="bold"
+              letterSpacing={2}
+              textAnchor="middle"
+            >
+              PITAKA RECEIPT
+            </SvgText>
+            <SvgText
+              x={expW / 2}
+              y={114}
+              fill="#1f1b16"
+              fontSize={20}
+              fontWeight="bold"
+              textAnchor="middle"
+            >
+              {activity.title.slice(0, 26)}
+            </SvgText>
+
+            {/* Meta rows */}
+            <Line x1={26} y1={132} x2={expW - 26} y2={132} stroke="#cbbda8" strokeWidth={1} strokeDasharray="4,3" />
+            <SvgText x={26} y={152} fill="#6c6256" fontSize={11}>Category</SvgText>
+            <SvgText x={expW - 26} y={152} fill="#1f1b16" fontSize={11} fontWeight="bold" textAnchor="end">{activity.kind}</SvgText>
+            <SvgText x={26} y={170} fill="#6c6256" fontSize={11}>Payment</SvgText>
+            <SvgText x={expW - 26} y={170} fill="#1f1b16" fontSize={11} fontWeight="bold" textAnchor="end">{walletLabel}</SvgText>
+            <SvgText x={26} y={188} fill="#6c6256" fontSize={11}>Date & time</SvgText>
+            <SvgText x={expW - 26} y={188} fill="#1f1b16" fontSize={11} fontWeight="bold" textAnchor="end">{`${dateLabel} · ${timeLabel}`}</SvgText>
+            <Line x1={26} y1={202} x2={expW - 26} y2={202} stroke="#cbbda8" strokeWidth={1} strokeDasharray="4,3" />
+
+            {/* Column headers */}
+            <SvgText x={26} y={222} fill="#6c6256" fontSize={10} fontWeight="bold" letterSpacing={1}>QTY</SvgText>
+            <SvgText x={64} y={222} fill="#6c6256" fontSize={10} fontWeight="bold" letterSpacing={1}>ITEM</SvgText>
+            <SvgText x={expW - 26} y={222} fill="#6c6256" fontSize={10} fontWeight="bold" letterSpacing={1} textAnchor="end">PRICE</SvgText>
+
+            {/* Items */}
+            {items.map((it, idx) => {
+              const qty = it.qty && it.qty > 0 ? it.qty : 1;
+              const lineTotal = Number((qty * (Number(it.price) || 0)).toFixed(2));
+              const y = expItemsStartY + idx * expItemRowH + 8;
+              return (
+                <G key={`${it.name}-${idx}`}>
+                  <SvgText x={26} y={y} fill="#6c6256" fontSize={12} fontWeight="bold">{`${qty}×`}</SvgText>
+                  <SvgText x={64} y={y} fill="#1f1b16" fontSize={12.5} fontWeight="bold">{it.name.slice(0, 22)}</SvgText>
+                  <SvgText x={expW - 26} y={y} fill="#1f1b16" fontSize={12.5} fontWeight="bold" textAnchor="end">{money(lineTotal)}</SvgText>
+                </G>
+              );
+            })}
+
+            <Line x1={26} y1={expAfterItemsY} x2={expW - 26} y2={expAfterItemsY} stroke="#cbbda8" strokeWidth={1} strokeDasharray="4,3" />
+
+            {/* Totals */}
+            <SvgText x={26} y={expTotalsY} fill="#6c6256" fontSize={11.5}>{`Subtotal (${totalUnits} item${totalUnits === 1 ? "" : "s"})`}</SvgText>
+            <SvgText x={expW - 26} y={expTotalsY} fill="#1f1b16" fontSize={12} fontWeight="bold" textAnchor="end">{money(subtotal)}</SvgText>
+            {hasDiff ? (
+              <G>
+                <SvgText x={26} y={expTotalsY + 20} fill="#6c6256" fontSize={11.5}>
+                  {diff > 0 ? "Tax / Fees / Other" : "Discount / Adjustment"}
+                </SvgText>
+                <SvgText x={expW - 26} y={expTotalsY + 20} fill="#1f1b16" fontSize={12} fontWeight="bold" textAnchor="end">
+                  {`${diff > 0 ? "+" : "-"}${money(Math.abs(diff))}`}
+                </SvgText>
+              </G>
+            ) : null}
+
+            <Line x1={26} y1={expGrandY - 12} x2={expW - 26} y2={expGrandY - 12} stroke="#cbbda8" strokeWidth={1} strokeDasharray="4,3" />
+            <SvgText x={26} y={expGrandY + 12} fill="#1f1b16" fontSize={14} fontWeight="bold" letterSpacing={1.2}>TOTAL</SvgText>
+            <SvgText x={expW - 26} y={expGrandY + 14} fill="#1f1b16" fontSize={20} fontWeight="bold" textAnchor="end">{money(totalAbs)}</SvgText>
+            <Line x1={26} y1={expGrandY + 26} x2={expW - 26} y2={expGrandY + 26} stroke="#cbbda8" strokeWidth={1} strokeDasharray="4,3" />
+
+            {/* Barcode */}
+            <G transform={`translate(${(expW - 200) / 2}, ${expBarcodeY})`}>
+              {expBars.map((b, i) => (
+                <Rect key={i} x={b.x} y={0} width={b.w} height={30} fill="#1f1b16" rx={0.4} opacity={0.8} />
+              ))}
+            </G>
+            <SvgText x={expW / 2} y={expBarcodeY + 48} fill="#6c6256" fontSize={10} fontWeight="bold" letterSpacing={2.2} textAnchor="middle">
+              {refCode}
+            </SvgText>
+          </Svg>
+        </View>
+
         <View style={styles.modalSheetWrap}>
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -602,7 +878,7 @@ export function ReceiptSheetModal({
               <ReceiptTearEdge color={paperBg} width={paperWidth} flip />
 
               <View style={[styles.paperBody, { backgroundColor: paperBg }]}>
-                {/* Receipt Header */}
+                {/* Pitaka Logo & Receipt Header */}
                 <View style={styles.receiptHeader}>
                   <View
                     style={[
@@ -615,32 +891,75 @@ export function ReceiptSheetModal({
                       },
                     ]}
                   >
-                    <Icon name="receipt" size={18} color={theme.leather.accent} />
+                    <Image
+                      source={PITAKA_WALLET_MARK}
+                      resizeMode="contain"
+                      tintColor={theme.dark ? "#f3f4f6" : theme.leather.colors[1]}
+                      style={styles.pitakaMarkImg}
+                    />
                   </View>
+                  <Image
+                    source={theme.dark ? PITAKA_TITLE_WHITE : PITAKA_TITLE_BLACK}
+                    resizeMode="contain"
+                    style={styles.pitakaWordmarkImg}
+                  />
                   <Text style={[styles.receiptBrand, { color: mutedInk }]}>
-                    PITAKA RECEIPT
+                    DIGITAL RECEIPT
                   </Text>
                   <Text style={[styles.receiptMerchant, { color: ink }]}>
                     {activity.title}
                   </Text>
-                  <Text style={[styles.receiptMetaLine, { color: mutedInk }]}>
-                    {`${activity.kind} · ${walletLabel}`}
-                  </Text>
-                  <Text style={[styles.receiptMetaLine, { color: mutedInk }]}>
-                    {`${dateLabel} · ${timeLabel}`}
-                  </Text>
                 </View>
 
-                <View
-                  style={[styles.paperDashed, { borderBottomColor: ruleColor }]}
-                />
+                <DashedLine color={ruleColor} marginVertical={12} />
 
-                {/* Column Header */}
+                {/* Labeled Metadata */}
+                <View style={styles.metaRowsBlock}>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaKey, { color: mutedInk }]}>
+                      Category
+                    </Text>
+                    <Text style={[styles.metaVal, { color: ink }]}>
+                      {activity.kind}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaKey, { color: mutedInk }]}>
+                      Payment
+                    </Text>
+                    <Text style={[styles.metaVal, { color: ink }]}>
+                      {walletLabel}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.metaKey, { color: mutedInk }]}>
+                      Date & time
+                    </Text>
+                    <Text
+                      style={[styles.metaVal, { color: ink }]}
+                      numberOfLines={1}
+                    >
+                      {`${dateLabel} · ${timeLabel}`}
+                    </Text>
+                  </View>
+                </View>
+
+                <DashedLine color={ruleColor} marginVertical={12} />
+
+                {/* Column Header: QTY | ITEM | PRICE */}
                 <View style={styles.colHeadRow}>
-                  <Text style={[styles.colHeadText, { color: mutedInk }]}>
+                  <Text style={[styles.colHeadText, { width: 34, color: mutedInk }]}>
+                    QTY
+                  </Text>
+                  <Text style={[styles.colHeadText, { flex: 1, color: mutedInk }]}>
                     ITEM
                   </Text>
-                  <Text style={[styles.colHeadText, { color: mutedInk }]}>
+                  <Text
+                    style={[
+                      styles.colHeadText,
+                      { textAlign: "right", color: mutedInk },
+                    ]}
+                  >
                     PRICE
                   </Text>
                 </View>
@@ -649,13 +968,15 @@ export function ReceiptSheetModal({
                 <View style={styles.receiptItemsList}>
                   {items.map((it, idx) => {
                     const qty = it.qty && it.qty > 0 ? it.qty : 1;
-                    const lineTotal = Number((qty * (Number(it.price) || 0)).toFixed(2));
+                    const lineTotal = Number(
+                      (qty * (Number(it.price) || 0)).toFixed(2)
+                    );
                     return (
                       <View key={`${it.name}-${idx}`} style={styles.receiptItemRow}>
                         <Text
-                          style={[styles.receiptItemIndex, { color: mutedInk }]}
+                          style={[styles.receiptItemQty, { color: mutedInk }]}
                         >
-                          {String(idx + 1).padStart(2, "0")}
+                          {`${qty}×`}
                         </Text>
                         <View style={{ flex: 1 }}>
                           <Text
@@ -666,9 +987,12 @@ export function ReceiptSheetModal({
                           </Text>
                           {qty > 1 ? (
                             <Text
-                              style={[styles.receiptItemQtyMeta, { color: mutedInk }]}
+                              style={[
+                                styles.receiptItemQtyMeta,
+                                { color: mutedInk },
+                              ]}
                             >
-                              {`${qty} × ${hidden ? "••••" : money(it.price)}`}
+                              {`${hidden ? "••••" : money(it.price)} each`}
                             </Text>
                           ) : null}
                         </View>
@@ -680,15 +1004,13 @@ export function ReceiptSheetModal({
                   })}
                 </View>
 
-                <View
-                  style={[styles.paperDashed, { borderBottomColor: ruleColor }]}
-                />
+                <DashedLine color={ruleColor} marginVertical={12} />
 
                 {/* Subtotal & Total */}
                 <View style={styles.totalsBlock}>
                   <View style={styles.totalLine}>
                     <Text style={[styles.totalSubKey, { color: mutedInk }]}>
-                      {`Subtotal (${items.length} item${items.length === 1 ? "" : "s"})`}
+                      {`Subtotal (${totalUnits} item${totalUnits === 1 ? "" : "s"})`}
                     </Text>
                     <Text style={[styles.totalSubVal, { color: ink }]}>
                       {hidden ? "••••" : money(subtotal)}
@@ -707,15 +1029,8 @@ export function ReceiptSheetModal({
                     </View>
                   ) : null}
 
-                  <View
-                    style={[
-                      styles.paperDoubleRule,
-                      {
-                        borderTopColor: ruleColor,
-                        borderBottomColor: ruleColor,
-                      },
-                    ]}
-                  >
+                  <DashedLine color={ruleColor} marginVertical={8} />
+                  <View style={styles.grandTotalRow}>
                     <Text style={[styles.grandTotalKey, { color: ink }]}>
                       TOTAL
                     </Text>
@@ -723,6 +1038,7 @@ export function ReceiptSheetModal({
                       {hidden ? "••••" : money(totalAbs)}
                     </Text>
                   </View>
+                  <DashedLine color={ruleColor} marginVertical={8} />
                 </View>
 
                 {/* Barcode & Footer */}
@@ -739,6 +1055,27 @@ export function ReceiptSheetModal({
 
             {/* Bottom Actions */}
             <View style={styles.modalActionsRow}>
+              <ScalePressable
+                onPress={handleSavePng}
+                disabled={savingPng}
+                scaleTo={0.965}
+                style={[
+                  styles.modalActionBtn,
+                  {
+                    overflow: "hidden",
+                    backgroundColor: theme.card,
+                    borderColor: hexToRgba(theme.leather.accent, 0.28),
+                    opacity: savingPng ? 0.6 : 1,
+                  },
+                  cardShadow(theme.dark),
+                ]}
+              >
+                <LightLeatherSurface theme={theme} radius={16} />
+                <Icon name="download" size={15} color={theme.leather.accent} />
+                <Text style={[styles.modalActionTextLight, { color: theme.ink }]}>
+                  {savingPng ? "Saving…" : "Save PNG"}
+                </Text>
+              </ScalePressable>
               {onEdit ? (
                 <ScalePressable
                   onPress={() => {
@@ -759,7 +1096,7 @@ export function ReceiptSheetModal({
                   <LightLeatherSurface theme={theme} radius={16} />
                   <Icon name="edit" size={15} color={theme.ink} />
                   <Text style={[styles.modalActionTextLight, { color: theme.ink }]}>
-                    Edit items
+                    Edit
                   </Text>
                 </ScalePressable>
               ) : null}
@@ -801,8 +1138,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: "Poppins_600SemiBold",
     fontSize: 12.5,
+    lineHeight: 16,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   editorCard: {
     borderRadius: 18,
@@ -823,13 +1162,18 @@ const styles = StyleSheet.create({
   editorTitle: {
     fontFamily: "Poppins_700Bold",
     fontSize: 12.5,
+    lineHeight: 16,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   clearText: {
     fontFamily: "Poppins_600SemiBold",
     fontSize: 11.5,
+    lineHeight: 15,
     includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1,
   },
   rowsList: {
     gap: 8,
@@ -848,9 +1192,13 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     borderWidth: 1,
     paddingHorizontal: 10,
+    paddingVertical: 0,
+    paddingTop: 2,
     fontFamily: "Poppins_500Medium",
     fontSize: 12.5,
+    lineHeight: 16,
     includeFontPadding: false,
+    textAlignVertical: "center",
   },
   itemQtyWrap: {
     width: 48,
@@ -865,15 +1213,23 @@ const styles = StyleSheet.create({
   },
   qtyPrefix: {
     fontFamily: "Poppins_600SemiBold",
-    fontSize: 11.5,
+    fontSize: 12,
+    lineHeight: 15,
     includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1,
   },
   itemQtyInput: {
     flex: 1,
+    height: "100%",
+    paddingVertical: 0,
+    paddingTop: 2,
     fontFamily: "Poppins_700Bold",
     fontSize: 12.5,
+    lineHeight: 16,
     textAlign: "center",
     includeFontPadding: false,
+    textAlignVertical: "center",
     fontVariant: ["tabular-nums"],
   },
   itemPriceWrap: {
@@ -897,24 +1253,32 @@ const styles = StyleSheet.create({
   pesoPrefix: {
     fontFamily: "Poppins_600SemiBold",
     fontSize: 12,
+    lineHeight: 15,
     includeFontPadding: false,
+    textAlignVertical: "center",
+    marginTop: 1,
   },
   itemPriceInput: {
     flex: 1,
+    height: "100%",
+    paddingVertical: 0,
+    paddingTop: 2,
     fontFamily: "Poppins_700Bold",
     fontSize: 12.5,
+    lineHeight: 16,
     includeFontPadding: false,
+    textAlignVertical: "center",
     fontVariant: ["tabular-nums"],
   },
   removeRowBtn: {
     width: 26,
-    height: 32,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },
   addAnotherRow: {
     marginTop: 9,
-    height: 34,
+    height: 36,
     borderRadius: 11,
     borderWidth: 1,
     borderStyle: "dashed",
@@ -926,8 +1290,10 @@ const styles = StyleSheet.create({
   addAnotherText: {
     fontFamily: "Poppins_700Bold",
     fontSize: 11.5,
+    lineHeight: 15,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   editorFooter: {
     marginTop: 11,
@@ -962,57 +1328,89 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontFamily: "Poppins_700Bold",
     fontSize: 11.5,
+    lineHeight: 15,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   previewCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 14,
     marginTop: 12,
   },
   previewHead: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
   },
   previewHeadLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 9,
+  },
+  previewIconPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
   previewEyebrow: {
     fontFamily: "Poppins_700Bold",
-    fontSize: 10.5,
-    letterSpacing: 0.6,
+    fontSize: 13,
+    lineHeight: 16,
     includeFontPadding: false,
-    marginTop: 1,
   },
-  previewAction: {
+  previewCountSub: {
+    fontFamily: "Poppins_500Medium",
+    fontSize: 11,
+    lineHeight: 14,
+    includeFontPadding: false,
+  },
+  previewActionPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 3,
+    borderRadius: 99,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   previewActionText: {
     fontFamily: "Poppins_700Bold",
-    fontSize: 11.5,
+    fontSize: 11,
+    lineHeight: 14,
     includeFontPadding: false,
+    textAlignVertical: "center",
     marginTop: 1,
   },
-  dashedRule: {
-    borderBottomWidth: 1,
-    borderStyle: "dashed",
-    marginVertical: 9,
+  previewColHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 6,
+  },
+  previewColLabel: {
+    fontFamily: "Poppins_700Bold",
+    fontSize: 9.5,
+    letterSpacing: 0.9,
+    includeFontPadding: false,
   },
   previewRows: {
-    gap: 5,
+    gap: 6,
   },
   previewRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
+  },
+  previewItemQty: {
+    width: 32,
+    fontFamily: "Poppins_700Bold",
+    fontSize: 12,
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
   },
   previewItemName: {
     flex: 1,
@@ -1039,12 +1437,12 @@ const styles = StyleSheet.create({
   },
   previewTotalLabel: {
     fontFamily: "Poppins_600SemiBold",
-    fontSize: 11.5,
+    fontSize: 12,
     includeFontPadding: false,
   },
   previewTotalVal: {
     fontFamily: "Poppins_800ExtraBold",
-    fontSize: 13.5,
+    fontSize: 14.5,
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
@@ -1089,43 +1487,61 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   receiptIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 13,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 10,
+    marginBottom: 8,
+  },
+  pitakaMarkImg: {
+    width: 24,
+    height: 24,
+  },
+  pitakaWordmarkImg: {
+    height: 15,
+    width: 78,
+    marginBottom: 4,
+    opacity: 0.9,
   },
   receiptBrand: {
     fontFamily: "Poppins_700Bold",
-    fontSize: 10,
+    fontSize: 9.5,
     letterSpacing: 1.8,
-    marginBottom: 4,
+    marginBottom: 6,
     includeFontPadding: false,
   },
   receiptMerchant: {
     fontFamily: "Poppins_800ExtraBold",
     fontSize: 20,
     textAlign: "center",
-    marginBottom: 3,
     includeFontPadding: false,
   },
-  receiptMetaLine: {
+  metaRowsBlock: {
+    gap: 6,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  metaKey: {
     fontFamily: "Poppins_500Medium",
     fontSize: 11.5,
-    textAlign: "center",
-    lineHeight: 16,
     includeFontPadding: false,
   },
-  paperDashed: {
-    borderBottomWidth: 1,
-    borderStyle: "dashed",
-    marginVertical: 14,
+  metaVal: {
+    flexShrink: 1,
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 11.5,
+    textAlign: "right",
+    includeFontPadding: false,
   },
   colHeadRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 8,
   },
   colHeadText: {
@@ -1140,13 +1556,12 @@ const styles = StyleSheet.create({
   receiptItemRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 9,
   },
-  receiptItemIndex: {
-    fontFamily: "Poppins_600SemiBold",
-    fontSize: 11,
-    width: 20,
-    marginTop: 2,
+  receiptItemQty: {
+    width: 34,
+    fontFamily: "Poppins_700Bold",
+    fontSize: 12.5,
+    lineHeight: 18,
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
@@ -1171,7 +1586,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   totalsBlock: {
-    gap: 6,
+    gap: 4,
   },
   totalLine: {
     flexDirection: "row",
@@ -1189,12 +1604,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
-  paperDoubleRule: {
-    marginTop: 6,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderStyle: "dashed",
+  grandTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1241,14 +1651,18 @@ const styles = StyleSheet.create({
   modalActionTextLight: {
     fontFamily: "Poppins_700Bold",
     fontSize: 13,
+    lineHeight: 16,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
   modalActionTextDark: {
     color: "#ffffff",
     fontFamily: "Poppins_700Bold",
     fontSize: 13,
+    lineHeight: 16,
     includeFontPadding: false,
-    marginTop: 1,
+    textAlignVertical: "center",
+    marginTop: 1.5,
   },
 });
