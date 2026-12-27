@@ -3,7 +3,7 @@
     "name": "Pitaka",
     "slug": "my-wallet",
     "scheme": "pitaka",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.gjcodess.pitaka",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#1b1d1e",
         "foregroundImage": "./assets/android-icon-foreground.png",

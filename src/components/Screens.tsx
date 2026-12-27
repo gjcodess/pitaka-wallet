@@ -4121,10 +4121,10 @@ export const SettingsScreen = React.memo(function SettingsScreen({
           <SettingRow
             icon="info"
             title="About Pitaka"
-            subtitle="Version 1.0.0 · Patch notes"
+            subtitle="Version 1.0.1 · Patch notes"
             onPress={
               onOpenAbout ??
-              (() => showToast("Version 1.0.0 · Crafted by gjcodes"))
+              (() => showToast("Version 1.0.1 · Crafted by gjcodes"))
             }
             isLast
             theme={theme}

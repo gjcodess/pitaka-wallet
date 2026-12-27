@@ -25,7 +25,7 @@ import {
 const PITAKA_TITLE_WHITE = require("../../assets/brand/pitaka-title-white.webp");
 const PITAKA_MARK_WHITE = require("../../assets/brand/pitaka-wallet-mark-white.webp");
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.0.1";
 
 export type AboutPage = "about" | "terms" | "privacy";
 
@@ -38,8 +38,24 @@ type ReleaseNote = {
 
 const PATCH_NOTES: ReleaseNote[] = [
   {
-    version: "v1.0.0",
+    version: "v1.0.1",
     label: "Latest release",
+    summary: "Itemized digital receipts, per-purchase PayLater plans, smarter card controls, and Activity & UI polish.",
+    items: [
+      "Card deletion with Keep / Delete transaction choice (preserving transfers involving surviving cards), plus Delete card buttons on both Wallet Details and Edit Wallet Details.",
+      "Per-card hide modes: Hide from view (still usable via the new Show hidden toggle across transaction, transfer, PayLater, and schedule pickers) or Hide completely.",
+      "Fixed relative date labels (Today/Yesterday/Tomorrow) shifting saved transaction dates forward after midnight — dates now always derive from the real saved timestamp.",
+      "Itemized receipts with quantity support, live auto-total Itemize mode on the Amount step, stitched receipt breakdown preview, Pitaka-branded digital receipt sheet, and one-tap Save as PNG.",
+      "Upgraded PayLater (SPayLater/BNPL) with per-purchase installment plans (1/2/3/6/12 months), calendar purchase date picker, month-by-month breakdown strip, combined monthly Pay action, and stitched leather UI.",
+      "Upgraded Activity filters with Sort by (Newest/Oldest/Highest/Lowest), dynamic month category chips, Has receipt / Has photo toggles, active filter count badge, and one-tap Reset.",
+      "Improved Wallet distribution treemap by grouping tiny < 5% cards into readable stitched mini-cards below the treemap.",
+      "Displayed internal transfers as neutral amounts without a minus sign across rows, totals, and Transaction Details.",
+      "Refined UI polish across stitched destructive buttons, Upcoming row icons and due badges, Poppins vertical text centering, scroll EdgeFade gradients, and dark card border clipping.",
+    ],
+  },
+  {
+    version: "v1.0.0",
+    label: "Initial release",
     summary: "Crafted offline-first personal finance wallet.",
     items: [
       "Tactile leather wallet pockets for Cash, E-Wallets, and Bank accounts with 9 customizable leather finishes (Onyx default, Midnight, Saddle, Evergreen, Oxblood, Cognac, Slate, Plum, and Olive).",
