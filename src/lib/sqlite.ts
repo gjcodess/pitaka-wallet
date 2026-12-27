@@ -13,6 +13,7 @@ import type { PitakaBackupPayload } from "./backup";
 import { AccentPaletteId, isAccentPaletteId } from "../components/SharedUI";
 import {
   ActivityItem,
+  normalizeReceiptItems,
   Tone,
   UserProfile,
   Wallet,
@@ -71,6 +72,7 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
       amount REAL NOT NULL,
       icon TEXT NOT NULL,
       kind TEXT NOT NULL,
+      items TEXT NOT NULL DEFAULT '[]',
       attachments TEXT NOT NULL DEFAULT '[]',
       occurred_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -81,6 +83,14 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   try {
     await dbInstance.execAsync(
       "ALTER TABLE activities ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';"
+    );
+  } catch {
+    // Column already exists on fresh DBs
+  }
+
+  try {
+    await dbInstance.execAsync(
+      "ALTER TABLE activities ADD COLUMN items TEXT NOT NULL DEFAULT '[]';"
     );
   } catch {
     // Column already exists on fresh DBs
@@ -129,6 +139,15 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   }
 
   return dbInstance;
+}
+
+function parseItemsJson(raw?: string | null) {
+  if (!raw) return undefined;
+  try {
+    return normalizeReceiptItems(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
 }
 
 function parseAttachmentsJson(raw?: string | null): string[] | undefined {
@@ -189,6 +208,7 @@ export async function loadLocalState(): Promise<{
     amount: number;
     icon: string;
     kind: string;
+    items?: string;
     attachments?: string;
     occurred_at: string;
     updated_at: string;
@@ -232,6 +252,7 @@ export async function loadLocalState(): Promise<{
     amount: Number(r.amount),
     icon: r.icon,
     kind: r.kind,
+    items: parseItemsJson(r.items),
     attachments: parseAttachmentsJson(r.attachments),
     occurredAt: r.occurred_at,
     updatedAt: r.updated_at,
@@ -315,10 +336,10 @@ export async function recordWalletActivity(item: ActivityItem): Promise<number> 
       );
       if (!result.changes) throw new Error("Wallet is missing or has insufficient funds");
       await tx.runAsync(
-        `INSERT INTO activities (id, local_id, wallet_local_id, title, wallet, date, amount, icon, kind, attachments, occurred_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO activities (id, local_id, wallet_local_id, title, wallet, date, amount, icon, kind, items, attachments, occurred_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [item.id, item.localId ?? "", walletId, item.title, item.wallet, item.date,
-         item.amount, item.icon, item.kind, JSON.stringify(item.attachments ?? []), item.occurredAt ?? "", item.updatedAt ?? ""],
+         item.amount, item.icon, item.kind, JSON.stringify(item.items ?? []), JSON.stringify(item.attachments ?? []), item.occurredAt ?? "", item.updatedAt ?? ""],
       );
       const row = await tx.getFirstAsync<{ balance: number }>("SELECT balance FROM wallets WHERE local_id = ?", [walletId]);
       if (!row) throw new Error("Wallet is missing");
@@ -408,8 +429,8 @@ export async function saveActivitiesToSQLite(activities: ActivityItem[]): Promis
         const localId = a.localId || `tx-${a.id}`;
         keepIds.add(localId);
         await db.runAsync(
-          `INSERT OR REPLACE INTO activities (id, local_id, wallet_local_id, dest_wallet_local_id, title, wallet, date, amount, icon, kind, attachments, occurred_at, updated_at, synced)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO activities (id, local_id, wallet_local_id, dest_wallet_local_id, title, wallet, date, amount, icon, kind, items, attachments, occurred_at, updated_at, synced)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             a.id,
             localId,
@@ -421,6 +442,7 @@ export async function saveActivitiesToSQLite(activities: ActivityItem[]): Promis
             a.amount,
             a.icon,
             a.kind,
+            JSON.stringify(a.items ?? []),
             JSON.stringify(a.attachments ?? []),
             a.occurredAt || now,
             a.updatedAt || now,
@@ -562,8 +584,8 @@ export async function restoreLocalStateToSQLite(
 
     for (const a of activities) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO activities (id, local_id, wallet_local_id, dest_wallet_local_id, title, wallet, date, amount, icon, kind, attachments, occurred_at, updated_at, synced)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        `INSERT OR REPLACE INTO activities (id, local_id, wallet_local_id, dest_wallet_local_id, title, wallet, date, amount, icon, kind, items, attachments, occurred_at, updated_at, synced)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         [
           a.id,
           a.localId || `tx-${a.id}`,
@@ -575,6 +597,7 @@ export async function restoreLocalStateToSQLite(
           a.amount,
           a.icon,
           a.kind,
+          JSON.stringify(a.items ?? []),
           JSON.stringify(a.attachments ?? []),
           a.occurredAt || now,
           a.updatedAt || now,

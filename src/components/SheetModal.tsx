@@ -71,6 +71,16 @@ import {
 } from "./Favorites";
 import { TransactionAttachmentsSection } from "./AttachmentPicker";
 import {
+  createReceiptDraftRow,
+  draftToReceiptItems,
+  getDraftSubtotal,
+  ReceiptItemsEditor,
+  receiptItemsToDraft,
+  ReceiptPreviewCard,
+  ReceiptSheetModal,
+  type ReceiptDraftRow,
+} from "./ReceiptItemsSection";
+import {
   CUSTOM_CARD_BG_PREFIX,
   deleteAttachmentFiles,
   deleteCardBgFile,
@@ -338,6 +348,9 @@ export function SheetModal({
     }
     entrySavedRef.current = false;
     setEntryAttachments([]);
+    setEntryReceiptRows([]);
+    setEntryAmountMode("total");
+    setReceiptSheetOpen(false);
     entryAttachmentsRef.current = [];
     if (type === "budget") {
       setAmount(monthlyBudget && monthlyBudget > 0 ? String(monthlyBudget) : "");
@@ -398,6 +411,10 @@ export function SheetModal({
   const [entrySaving, setEntrySaving] = useState(false);
   const [entryError, setEntryError] = useState("");
   const [entryAttachments, setEntryAttachments] = useState<string[]>([]);
+  const [entryReceiptRows, setEntryReceiptRows] = useState<ReceiptDraftRow[]>([]);
+  const [entryAmountMode, setEntryAmountMode] = useState<"total" | "itemize">("total");
+  const [txReceiptRows, setTxReceiptRows] = useState<ReceiptDraftRow[]>([]);
+  const [receiptSheetOpen, setReceiptSheetOpen] = useState(false);
   const entryAttachmentsRef = useRef<string[]>([]);
   entryAttachmentsRef.current = entryAttachments;
   const entrySavedRef = useRef(false);
@@ -450,6 +467,8 @@ export function SheetModal({
       setTxDirection(activity.amount >= 0 ? "income" : "expense");
       setTxCategory(activity.kind || "Other");
       setTxAttachments(activity.attachments ?? []);
+      setTxReceiptRows(receiptItemsToDraft(activity.items));
+      setReceiptSheetOpen(false);
       txDraftExtrasRef.current = [];
       setTxWalletId(matchedSrc?.id ?? wallets[0]?.id ?? fallback);
       setTxDestWalletId(
@@ -595,7 +614,8 @@ export function SheetModal({
     const matchedActivities = activities
       .filter((item) => {
         const displayWallet = getDisplayActivityWallet(item, wallets).label;
-        return `${item.title} ${displayWallet} ${item.kind} ${item.date} ${Math.abs(item.amount)}`
+        const itemNames = item.items?.map((it) => it.name).join(" ") ?? "";
+        return `${item.title} ${displayWallet} ${item.kind} ${item.date} ${itemNames} ${Math.abs(item.amount)}`
           .toLowerCase()
           .includes(q);
       })
@@ -874,6 +894,7 @@ export function SheetModal({
         amount: signedValue,
         icon: entryIcon,
         kind: entryCategory,
+        items: draftToReceiptItems(entryReceiptRows),
         attachments: entryAttachments.length ? entryAttachments : undefined,
         occurredAt: entryIso,
         updatedAt: now,
@@ -3889,14 +3910,105 @@ export function SheetModal({
                       </View>
                     )}
 
-                    <AmountKeypad
-                      value={amount}
-                      onChange={setAmount}
-                      quickAmounts={[100, 500, 1000, 5000]}
-                      compact
-                      stitched
-                      theme={theme}
-                    />
+                    {!isTransferMode && (
+                      <View style={styles.feeRow}>
+                        {(
+                          [
+                            { key: "total", label: "Enter total", icon: "wallet" },
+                            { key: "itemize", label: "Itemize", icon: "receipt" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = entryAmountMode === opt.key;
+                          return (
+                            <Pressable
+                              key={opt.key}
+                              accessibilityRole="radio"
+                              accessibilityState={{ checked: active }}
+                              onPress={() => {
+                                setEntryAmountMode(opt.key);
+                                if (opt.key === "itemize" && entryReceiptRows.length === 0) {
+                                  setEntryReceiptRows([createReceiptDraftRow()]);
+                                }
+                              }}
+                              style={[
+                                styles.feeChip,
+                                {
+                                  overflow: "hidden",
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: 6,
+                                  height: 36,
+                                  backgroundColor: active
+                                    ? theme.leather.edge
+                                    : theme.card,
+                                  borderColor: active
+                                    ? theme.leather.edge
+                                    : hexToRgba(theme.leather.accent, 0.24),
+                                },
+                              ]}
+                            >
+                              {active ? (
+                                <DarkLeatherSurface theme={theme} radius={12} />
+                              ) : (
+                                <LightLeatherSurface theme={theme} radius={12} />
+                              )}
+                              <Icon
+                                name={opt.icon}
+                                size={13}
+                                color={active ? "#ffffff" : theme.leather.accent}
+                              />
+                              <Text
+                                style={[
+                                  styles.feeChipText,
+                                  {
+                                    color: active ? "#ffffff" : theme.ink,
+                                    includeFontPadding: false,
+                                    marginTop: 1,
+                                  },
+                                ]}
+                              >
+                                {opt.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    )}
+
+                    {!isTransferMode && entryAmountMode === "itemize" ? (
+                      <ReceiptItemsEditor
+                        rows={entryReceiptRows}
+                        onChange={(nextRows) => {
+                          setEntryReceiptRows(nextRows);
+                          const sub = getDraftSubtotal(nextRows);
+                          setAmount(
+                            sub > 0
+                              ? Number.isInteger(sub)
+                                ? String(sub)
+                                : sub.toFixed(2)
+                              : ""
+                          );
+                          if (nextRows.length === 0) {
+                            setEntryAmountMode("total");
+                          }
+                        }}
+                        currentAmount={entryValue}
+                        alwaysExpanded
+                        hideUseAsTotal
+                        compact
+                        theme={theme}
+                      />
+                    ) : (
+                      <AmountKeypad
+                        value={amount}
+                        onChange={setAmount}
+                        quickAmounts={[100, 500, 1000, 5000]}
+                        compact
+                        stitched
+                        theme={theme}
+                      />
+                    )}
 
                     {isTransferMode &&
                     sourceWallet &&
@@ -4230,6 +4342,23 @@ export function SheetModal({
                         style={[styles.entryNoteInput, { color: theme.ink }]}
                       />
                     </View>
+
+                    {!isTransferMode ? (
+                      <ReceiptItemsEditor
+                        rows={entryReceiptRows}
+                        onChange={setEntryReceiptRows}
+                        currentAmount={entryValue}
+                        onApplySubtotal={(subtotal) =>
+                          setAmount(
+                            Number.isInteger(subtotal)
+                              ? String(subtotal)
+                              : subtotal.toFixed(2)
+                          )
+                        }
+                        compact
+                        theme={theme}
+                      />
+                    ) : null}
 
                     <TransactionAttachmentsSection
                       attachments={entryAttachments}
@@ -5080,6 +5209,10 @@ export function SheetModal({
                   kind: nextKind,
                   date: formatActivityDateLabel(txDate),
                   occurredAt: txDate.toISOString(),
+                  items:
+                    !isTransfer && !isAdjustment
+                      ? draftToReceiptItems(txReceiptRows)
+                      : activity.items,
                   attachments: txAttachments.length ? txAttachments : undefined,
                   updatedAt: now,
                   synced: false,
@@ -5526,6 +5659,23 @@ export function SheetModal({
                           />
                         </View>
 
+                        {!isTransfer && !isAdjustment ? (
+                          <ReceiptItemsEditor
+                            rows={txReceiptRows}
+                            onChange={setTxReceiptRows}
+                            currentAmount={Number(txAmount) || 0}
+                            onApplySubtotal={(subtotal) =>
+                              setTxAmount(
+                                Number.isInteger(subtotal)
+                                  ? String(subtotal)
+                                  : subtotal.toFixed(2)
+                              )
+                            }
+                            compact
+                            theme={theme}
+                          />
+                        ) : null}
+
                         <TransactionAttachmentsSection
                           attachments={txAttachments}
                           compact
@@ -5763,6 +5913,40 @@ export function SheetModal({
                       </Text>
                     </View>
                   </View>
+
+                  <ReceiptPreviewCard
+                    activity={activity}
+                    hidden={hidden}
+                    onPress={() => setReceiptSheetOpen(true)}
+                    theme={theme}
+                  />
+
+                  <ReceiptSheetModal
+                    visible={receiptSheetOpen}
+                    activity={activity}
+                    walletLabel={
+                      matchedWallet?.isHidden
+                        ? "Hidden wallet"
+                        : matchedWallet
+                          ? matchedWallet.name
+                          : activity.wallet
+                            ? `${activity.wallet} (Deleted)`
+                            : "Deleted wallet"
+                    }
+                    dateLabel={dateLabel}
+                    timeLabel={timeLabel}
+                    hidden={hidden}
+                    onClose={() => setReceiptSheetOpen(false)}
+                    onEdit={
+                      onUpdateActivity && matchedWallet
+                        ? () => {
+                            setTxEditStep(2);
+                            setTxEditing(true);
+                          }
+                        : undefined
+                    }
+                    theme={theme}
+                  />
 
                   <TransactionAttachmentsSection
                     attachments={activity.attachments ?? []}

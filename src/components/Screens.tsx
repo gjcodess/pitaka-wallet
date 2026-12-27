@@ -1959,8 +1959,9 @@ export const ActivityScreen = React.memo(function ActivityScreen({
 
       if (q) {
         const displayWallet = getDisplayActivityWallet(item, wallets).label;
+        const itemNames = item.items?.map((it) => it.name).join(" ") ?? "";
         const haystack =
-          `${item.title} ${displayWallet} ${item.kind} ${item.date}`.toLowerCase();
+          `${item.title} ${displayWallet} ${item.kind} ${item.date} ${itemNames}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;

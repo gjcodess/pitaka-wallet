@@ -105,6 +105,12 @@ export function isLockedHiddenWallet(wallet: Wallet): boolean {
   return Boolean(wallet.isHidden && wallet.hiddenMode !== "discreet");
 }
 
+export type ReceiptItem = {
+  name: string;
+  price: number;
+  qty?: number;
+};
+
 export type ActivityItem = {
   id: number;
   localId?: string;
@@ -116,11 +122,44 @@ export type ActivityItem = {
   amount: number;
   icon: string;
   kind: string;
+  items?: ReceiptItem[];
   attachments?: string[];
   occurredAt?: string;
   updatedAt?: string;
   synced?: boolean;
 };
+
+export function normalizeReceiptItems(raw?: unknown): ReceiptItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: ReceiptItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const name = typeof e.name === "string" ? e.name.trim() : "";
+    const price = Number(e.price);
+    const rawQty = Number(e.qty);
+    const qty = Number.isFinite(rawQty) && rawQty > 0 ? Number(rawQty.toFixed(2)) : 1;
+    if (!name && (!Number.isFinite(price) || price <= 0)) continue;
+    cleaned.push({
+      name: name || "Item",
+      price: Number.isFinite(price) && price >= 0 ? Number(price.toFixed(2)) : 0,
+      ...(qty !== 1 ? { qty } : {}),
+    });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function getReceiptSubtotal(items?: ReceiptItem[]): number {
+  if (!items?.length) return 0;
+  return Number(
+    items
+      .reduce(
+        (sum, it) => sum + (Number(it.qty) || 1) * (Number(it.price) || 0),
+        0
+      )
+      .toFixed(2)
+  );
+}
 
 export type UserProfile = {
   fullName: string;

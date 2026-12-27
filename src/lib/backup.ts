@@ -3,7 +3,7 @@ import { File, Paths } from "expo-file-system";
 import type { CategoryLimits } from "../types/budget";
 import type { Favorite } from "../types/favorite";
 import type { Schedule } from "../types/schedule";
-import type { ActivityItem, UserProfile, Wallet } from "../types/wallet";
+import { normalizeReceiptItems, type ActivityItem, type UserProfile, type Wallet } from "../types/wallet";
 
 export type PitakaBackupPayload = {
   app: "pitaka";
@@ -164,6 +164,7 @@ export async function pickAndParseBackupFile(): Promise<PickBackupOutcome> {
         amount: Number(a.amount) || 0,
         icon: typeof a.icon === "string" ? a.icon : "adjust",
         kind: typeof a.kind === "string" ? a.kind : "Other",
+        items: normalizeReceiptItems(a.items),
         attachments: Array.isArray(a.attachments)
           ? a.attachments.filter((x: unknown): x is string => typeof x === "string" && x.length > 0)
           : undefined,

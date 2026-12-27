@@ -777,6 +777,33 @@ export function TxRow({
           >
             {item.kind} · {walletLabel ?? item.wallet}
           </Text>
+          {item.items?.length ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 2,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 99,
+                backgroundColor: hexToRgba(theme.leather.accent, theme.dark ? 0.24 : 0.12),
+              }}
+            >
+              <Icon name="receipt" size={10} color={theme.leather.accent} />
+              {item.items.length > 1 ? (
+                <Text
+                  style={{
+                    fontFamily: "Poppins_700Bold",
+                    fontSize: 9.5,
+                    color: theme.leather.accent,
+                    includeFontPadding: false,
+                  }}
+                >
+                  {item.items.length}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           {item.attachments?.length ? (
             <View
               style={{
